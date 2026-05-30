@@ -1,0 +1,26 @@
+# --- Secrets (NEVER commit) ---
+/.env
+*.env
+# keep the template
+!/.env.example
+
+# --- Generated artifacts (all regenerable) ---
+/output/
+/logs/
+
+# --- Python ---
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# --- Local Claude settings ---
+/.claude/settings.local.json
+
+# --- Scratch / debug ---
+*.tmp
+
+# --- OS / editor ---
+Thumbs.db
+.DS_Store
