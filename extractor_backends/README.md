@@ -23,7 +23,7 @@ def extract(pdf_path: str, output_dir: str) -> dict:
 | Backend | Strength | Status |
 |---|---|---|
 | `pymupdf_fallback.py` | geometry, raw spans, image/equation crop. Wraps the original `tools/extract_pdf_layout_ir.py`. Always available, no service. | v1 (works on MDPI/DMD) |
-| `grobid_backend.py` | logical structure, title, authors, abstract, sections, **references, citations**. TEI XML. NO image/equation crops → hybrid with PyMuPDF. | TODO (Phase 2, evaluate first) |
+| `grobid_backend.py` | logical structure, title, authors, abstract, sections, **references, citations**. TEI XML. NO image/equation crops → hybrid with PyMuPDF. | Phase 2 plumbing done; alignment pending (Claude) |
 | `docling_backend.py` | reading order, layout, tables, formulas. | TODO (Phase 3) |
 | `marker_backend.py` | Markdown/JSON, equation/inline-math/image extraction. Model-heavy. | TODO (Phase 3, last) |
 
