@@ -112,6 +112,26 @@ def equation_text_item(expression: str):
     return {"type": "equation", "equation": {"expression": normalize_equation(expression)}}
 
 
+def _katex_unsafe(normalized: str) -> bool:
+    """True if the expression is structurally broken LaTeX (renders as a red KaTeX
+    error in Notion): empty, unbalanced braces, or a leading/bare/trailing ^ or _.
+    Single source of truth shared by the inline ($...$) and block-level paths."""
+    s = (normalized or "").strip()
+    if not s or s.count("{") != s.count("}"):
+        return True
+    if s[0] in "^_":
+        return True
+    n = len(s)
+    for i, ch in enumerate(s):
+        if ch in "^_":
+            j = i + 1
+            while j < n and s[j] == " ":
+                j += 1
+            if j >= n or s[j] in "^_}":
+                return True
+    return False
+
+
 def is_safe_inline_equation(expression: str):
     raw = (expression or "").strip()
     normalized = normalize_equation(raw)
@@ -132,6 +152,8 @@ def is_safe_inline_equation(expression: str):
     if re.fullmatch(r"[A-Za-z]\s*=\s*\d+(?:\s*,\s*\d+)*,?", normalized):
         return False
     if re.fullmatch(r"[A-Za-z]\s*=\s*[A-Za-z]", normalized):
+        return False
+    if _katex_unsafe(normalized):  # broken sub/superscripts -> demote to plain text
         return False
     return bool(MATH_SYMBOL_RE.search(normalized) or "\\" in normalized)
 
@@ -263,10 +285,18 @@ def heading_block(level: int, text: str):
 
 
 def equation_block(text: str):
+    expr = normalize_equation(text or "")
+    if _katex_unsafe(expr):
+        # broken expression -> demote to a plain-text paragraph (never a red KaTeX block)
+        return {
+            "object": "block",
+            "type": "paragraph",
+            "paragraph": {"rich_text": [plain_text_item(text or "")]},
+        }
     return {
         "object": "block",
         "type": "equation",
-        "equation": {"expression": normalize_equation(text or "")},
+        "equation": {"expression": expr},
     }
 
 
