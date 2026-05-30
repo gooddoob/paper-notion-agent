@@ -1,0 +1,7 @@
+[
+  { "id": "mdpi_dmd",        "layout": "modern_mdpi",                 "note": "v1 works well here (sensors-18-03461). reference good case." },
+  { "id": "dynamic_window",  "layout": "old_two_column_superscript",  "note": "v1 breaks badly: lost citations, author markers, KaTeX errors." },
+  { "id": "ieee_two_column", "layout": "ieee",                        "note": "TODO add" },
+  { "id": "arxiv_one_column","layout": "arxiv",                       "note": "TODO add" },
+  { "id": "scan_ocr",        "layout": "scanned",                     "note": "TODO add" }
+]
