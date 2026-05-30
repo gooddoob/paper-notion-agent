@@ -319,8 +319,18 @@ def collect_pymupdf_crop_candidates(pdf_path: Path, output_dir: Path) -> dict[st
                     "alignment": {"status": "pending"},
                 }
             )
+    # Text-block geometry anchors: alignment matches GROBID paragraphs to these to
+    # learn each paragraph's (page, y) so crops can be slotted in by position.
+    text_anchors = []
+    for section in fallback_ir.get("sections", []):
+        for block in section.get("blocks", []):
+            if block.get("type") == "paragraph" and block.get("text"):
+                text_anchors.append(
+                    {"text": block["text"], "page": block.get("page"), "bbox": block.get("bbox")}
+                )
     return {
         "candidates": candidates,
+        "text_anchors": text_anchors,
         "source": fallback_ir.get("source", {}),
         "fallback_counts": {
             "pages": len(fallback_ir.get("sections", [])),
@@ -332,21 +342,137 @@ def collect_pymupdf_crop_candidates(pdf_path: Path, output_dir: Path) -> dict[st
     }
 
 
-def align_logical_blocks_to_geometry(ir: dict[str, Any], crop_data: dict[str, Any]) -> dict[str, Any]:
-    """Alignment handoff stub.
+_ALIGN_TOKEN_RE = re.compile(r"[0-9A-Za-z]+")
+# Minimum 3-gram containment for a GROBID paragraph to trust a PyMuPDF anchor's
+# position. Tuned conservatively; recalibrate once GROBID runs on the corpus.
+MATCH_THRESHOLD = 0.45
 
-    Claude will replace this with paragraph-rect shingle matching and safe
-    insertion of figure/equation crops. Until then, crops remain in metadata so
-    the backend never silently inserts assets into the wrong section.
+
+def _align_tokens(text: str) -> list[str]:
+    return [t.lower() for t in _ALIGN_TOKEN_RE.findall(text or "")]
+
+
+def _shingles(tokens: list[str], n: int = 3) -> set[str]:
+    if len(tokens) < n:
+        return {" ".join(tokens)} if tokens else set()
+    return {" ".join(tokens[i:i + n]) for i in range(len(tokens) - n + 1)}
+
+
+def _containment(a: set[str], b: set[str]) -> float:
+    """Fraction of the smaller shingle set found in the other (robust to GROBID
+    merging several PyMuPDF blocks into one paragraph, or vice versa)."""
+    if not a or not b:
+        return 0.0
+    return len(a & b) / min(len(a), len(b))
+
+
+def _best_anchor(text: str, anchors: list[dict[str, Any]], anchor_shingles: list[set[str]]):
+    """Return (page, y0, confidence) of the best-matching anchor, or None."""
+    sh = _shingles(_align_tokens(text))
+    best, best_score = None, 0.0
+    for anchor, ash in zip(anchors, anchor_shingles):
+        score = _containment(sh, ash)
+        if score > best_score:
+            best, best_score = anchor, score
+    if best is None or best_score < MATCH_THRESHOLD:
+        return None
+    bbox = best.get("bbox") or [0, 0, 0, 0]
+    return best.get("page"), bbox[1], round(best_score, 3)
+
+
+def _crop_to_block(crop: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": crop.get("id"),
+        "type": crop.get("type"),
+        "page": crop.get("page"),
+        "label": crop.get("label"),
+        "caption_original": crop.get("caption_original", ""),
+        "text_original": crop.get("text_original", ""),
+        "image_path": crop.get("image_path"),
+        "bbox": crop.get("bbox"),
+        "alignment": {"status": "placed"},
+    }
+
+
+def _placement_target(ir: dict[str, Any], crop: dict[str, Any]):
+    """Where to insert a crop: (section, index_to_insert_after) or None.
+    (a) caption-label match (e.g. paragraph contains 'Figure 1') — strongest;
+    (b) else nearest confidently-positioned paragraph at/above the crop on its page;
+    (c) else None -> leave unplaced (never guess into a wrong section)."""
+    label = (crop.get("label") or "").strip().lower()
+    if label:
+        for section in ir.get("sections", []):
+            for idx, b in enumerate(section.get("blocks", [])):
+                if b.get("type") == "paragraph" and label in (b.get("text", "").lower()):
+                    return section, idx
+
+    crop_page = crop.get("page")
+    crop_y = (crop.get("bbox") or [0, 0, 0, 0])[1]
+    best = None  # (y, section, idx)
+    for section in ir.get("sections", []):
+        for idx, b in enumerate(section.get("blocks", [])):
+            a = b.get("alignment") or {}
+            if a.get("status") != "matched" or a.get("page") != crop_page:
+                continue
+            y = a.get("y", 0)
+            if y <= crop_y and (best is None or y > best[0]):
+                best = (y, section, idx)
+    if best:
+        return best[1], best[2]
+    return None
+
+
+def align_logical_blocks_to_geometry(ir: dict[str, Any], crop_data: dict[str, Any]) -> dict[str, Any]:
+    """Place PyMuPDF crops into GROBID's logical flow.
+
+    GROBID's paragraph ORDER is trusted (it's reliable); geometry is used only to
+    decide WHERE each figure/equation crop slots in. A crop is inserted only when
+    a caption-label or a confidently-positioned paragraph anchors it — otherwise it
+    stays in source.crop_candidates as 'unplaced' (never inserted into a wrong spot).
     """
+    anchors = crop_data.get("text_anchors", [])
+    anchor_shingles = [_shingles(_align_tokens(a.get("text", ""))) for a in anchors]
+
+    matched = low_conf = 0
+    for section in ir.get("sections", []):
+        for block in section.get("blocks", []):
+            if block.get("type") != "paragraph":
+                continue
+            pos = _best_anchor(block.get("text", ""), anchors, anchor_shingles)
+            if pos:
+                page, y0, conf = pos
+                block["page"] = page
+                block["alignment"] = {"status": "matched", "page": page, "y": y0, "confidence": conf}
+                matched += 1
+            else:
+                block["alignment"] = {"status": "low_confidence"}
+                low_conf += 1
+
+    placed = 0
+    unplaced = []
+    for crop in crop_data.get("candidates", []):
+        target = _placement_target(ir, crop)
+        if target is None:
+            crop["alignment"] = {"status": "unplaced", "reason": "no confident anchor on crop page"}
+            unplaced.append(crop)
+            continue
+        section, idx = target
+        section["blocks"].insert(idx + 1, _crop_to_block(crop))
+        placed += 1
+
     ir.setdefault("source", {})
-    ir["source"]["crop_candidates"] = crop_data["candidates"]
-    ir["source"]["pymupdf_crop_source"] = crop_data["source"]
-    ir["source"]["pymupdf_crop_counts"] = crop_data["fallback_counts"]
+    ir["source"]["crop_candidates"] = unplaced  # only crops we could not safely place
+    ir["source"]["pymupdf_crop_source"] = crop_data.get("source", {})
+    ir["source"]["pymupdf_crop_counts"] = crop_data.get("fallback_counts", {})
     ir["source"]["alignment"] = {
-        "status": "pending",
+        "status": "done",
         "owner": "Claude",
-        "policy": "do not insert crops into logical sections until confidence scoring exists",
+        "method": "3-gram shingle containment + caption-label + geometry, safe-fallback",
+        "match_threshold": MATCH_THRESHOLD,
+        "paragraphs_matched": matched,
+        "paragraphs_low_confidence": low_conf,
+        "crops_placed": placed,
+        "crops_unplaced": len(unplaced),
     }
     return ir
 
