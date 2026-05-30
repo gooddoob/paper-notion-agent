@@ -7,6 +7,8 @@
 # --- Generated artifacts (all regenerable) ---
 /output/
 /logs/
+/tests/papers/*/source.pdf
+/tests/papers/*/output/
 
 # --- Python ---
 __pycache__/

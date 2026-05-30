@@ -1,0 +1,206 @@
+{
+  "id": "dynamic_window",
+  "layout": "old_two_column_superscript",
+  "status": "failed",
+  "passed": false,
+  "source_pdf": "tests/papers/dynamic_window/source.pdf",
+  "fail_by_code": {
+    "empty_citation": 30,
+    "fragmentation": 2
+  },
+  "warn_by_code": {
+    "coverage_ok": 1
+  },
+  "blocks": 1192,
+  "coverage": {
+    "code": "coverage_ok",
+    "level": "WARN",
+    "percent": 97.0,
+    "message": "token coverage 97%"
+  },
+  "extract": {
+    "pages": 23,
+    "blocks": 1190,
+    "media": 19,
+    "equation_images": 17
+  },
+  "dry_run": {
+    "dry_run": true,
+    "title": "The Dynamic Windo w Approac h to Collision",
+    "blocks": 1192,
+    "uploads": 19
+  },
+  "outputs": {
+    "ir": "tests/papers/dynamic_window/output/ir.json",
+    "assets": "tests/papers/dynamic_window/output/assets",
+    "blocks": "tests/papers/dynamic_window/output/blocks.json",
+    "result": "tests/papers/dynamic_window/output/result.json"
+  },
+  "findings": [
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[ ]' in: …on, and others, see also [ ]). The met…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …n tial eld metho ds (see [] for an o …"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[, ]' in: …Mora v ec and others [, ], ha v e s…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …f rob ot motion planning []. This is…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …tho ds, as prop osed b y [], determin…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] iden tied…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …in narro w corridors. In [], the ve c…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[ ]' in: …eld histo gr am [ ]. This app…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …for the rob ot. In [] a metho d…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[, , ]' in: …arate stages [, , ]. In the r…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[]. The deri…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …on-holonomic constrain t []). Let x(t…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: … wing through the motors []. Hence, l…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …b y an obstacle line eld [], whic h i…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …planner describ ed in [].…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[, ]' in: …[, ]. As far a…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[, ]' in: …[, ]), our res…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …vision are surv ey ed in [].…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Johann Bo…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Johann Bo…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Joac him …"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] L. F eng,…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Huosheng …"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Joseph L.…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Oussama K…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Y oram Ko…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Jean-Clau…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Jacob T. …"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Reid Simm…"
+    },
+    {
+      "level": "FAIL",
+      "code": "empty_citation",
+      "message": "empty citation '[]' in: …[] Sebastian…"
+    },
+    {
+      "level": "FAIL",
+      "code": "fragmentation",
+      "message": "avg paragraph length 41 chars (too short — likely sentence-per-block)"
+    },
+    {
+      "level": "FAIL",
+      "code": "fragmentation",
+      "message": "56% of paragraphs are <40 chars (fragmented)"
+    },
+    {
+      "level": "WARN",
+      "code": "coverage_ok",
+      "message": "token coverage 97%"
+    }
+  ]
+}

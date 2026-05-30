@@ -1,0 +1,43 @@
+{
+  "id": "mdpi_dmd",
+  "layout": "modern_mdpi",
+  "status": "passed",
+  "passed": true,
+  "source_pdf": "tests/papers/mdpi_dmd/source.pdf",
+  "fail_by_code": {},
+  "warn_by_code": {
+    "coverage_ok": 1
+  },
+  "blocks": 139,
+  "coverage": {
+    "code": "coverage_ok",
+    "level": "WARN",
+    "percent": 91.0,
+    "message": "token coverage 91%"
+  },
+  "extract": {
+    "pages": 12,
+    "blocks": 137,
+    "media": 36,
+    "equation_images": 29
+  },
+  "dry_run": {
+    "dry_run": true,
+    "title": "Moving Target Detection Using Dynamic Mode Decomposition",
+    "blocks": 139,
+    "uploads": 36
+  },
+  "outputs": {
+    "ir": "tests/papers/mdpi_dmd/output/ir.json",
+    "assets": "tests/papers/mdpi_dmd/output/assets",
+    "blocks": "tests/papers/mdpi_dmd/output/blocks.json",
+    "result": "tests/papers/mdpi_dmd/output/result.json"
+  },
+  "findings": [
+    {
+      "level": "WARN",
+      "code": "coverage_ok",
+      "message": "token coverage 91%"
+    }
+  ]
+}
