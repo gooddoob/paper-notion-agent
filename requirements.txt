@@ -1,0 +1,6 @@
+# Runtime deps for paper-notion-agent. Install into the project venv:
+#   python -m venv .venv
+#   .venv\Scripts\python -m pip install -r requirements.txt
+pymupdf
+requests
+docling
