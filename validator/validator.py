@@ -187,23 +187,33 @@ def check_fragmentation(texts) -> List[Finding]:
 
 
 def check_coverage(ir, raw_pdf_text) -> List[Finding]:
-    """Run on the ENGLISH IR vs raw PDF (token counts only comparable pre-translation).
-    Flags too-low (missing) and too-high (duplicated header/footer / scrambled order)."""
+    """Run on the ENGLISH IR vs raw PDF (pre-translation; counts comparable only then).
+
+    Uses DE-SPACED CHARACTER count, not tokens. Old PDFs split words ("rob ot",
+    "v elo cit y"), so a cleaner extractor that fixes the spacing would score
+    artificially low on token coverage even when it kept the content. Comparing
+    whitespace-stripped characters neutralizes that artifact.
+    Flags too-low (content dropped) and too-high (duplicated header/footer / scrambled)."""
     if not ir or raw_pdf_text is None:
         return [Finding(WARN, "coverage_skipped", "no IR or raw PDF text provided")]
-    extracted = []
-    for sec in ir.get("sections", []):
-        for b in sec.get("blocks", []):
-            extracted += _norm_tokens(b.get("text", ""))
-    raw = _norm_tokens(raw_pdf_text)
+
+    def despaced_len(t):
+        return len(re.sub(r"\s+", "", t or ""))
+
+    extracted = sum(
+        despaced_len(b.get("text", ""))
+        for sec in ir.get("sections", [])
+        for b in sec.get("blocks", [])
+    )
+    raw = despaced_len(raw_pdf_text)
     if not raw:
         return [Finding(WARN, "coverage_skipped", "raw PDF text empty")]
-    ratio = len(extracted) / len(raw)
+    ratio = extracted / raw
     if ratio < 0.6:
-        return [Finding(FAIL, "coverage_low", f"token coverage {ratio:.0%} (<60% — content dropped)")]
+        return [Finding(FAIL, "coverage_low", f"char coverage {ratio:.0%} (<60% — content dropped)")]
     if ratio > 1.3:
-        return [Finding(FAIL, "coverage_high", f"token coverage {ratio:.0%} (>130% — duplicated/scrambled)")]
-    return [Finding(WARN, "coverage_ok", f"token coverage {ratio:.0%}")]
+        return [Finding(FAIL, "coverage_high", f"char coverage {ratio:.0%} (>130% — duplicated/scrambled)")]
+    return [Finding(WARN, "coverage_ok", f"char coverage {ratio:.0%}")]
 
 
 # --- orchestration -------------------------------------------------------------
