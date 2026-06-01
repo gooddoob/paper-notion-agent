@@ -1,0 +1,48 @@
+{
+  "id": "dynamic_window",
+  "backend": "docling",
+  "layout": "old_two_column_superscript",
+  "status": "passed",
+  "passed": true,
+  "source_pdf": "tests/papers/dynamic_window/source.pdf",
+  "fail_by_code": {},
+  "warn_by_code": {
+    "coverage_ok": 1
+  },
+  "blocks": 178,
+  "coverage": {
+    "code": "coverage_ok",
+    "level": "WARN",
+    "percent": null,
+    "message": "char coverage 92%"
+  },
+  "extract": {
+    "status": "ConversionStatus.SUCCESS",
+    "texts": 417,
+    "pictures": 22,
+    "tables": 0,
+    "blocks": 176,
+    "media": 39,
+    "equation_images": 17,
+    "skipped_caption_blocks": 23
+  },
+  "dry_run": {
+    "dry_run": true,
+    "title": "The Dynamic Window Approach to Collision Avoidance",
+    "blocks": 178,
+    "uploads": 39
+  },
+  "outputs": {
+    "ir": "tests/papers/dynamic_window/output_docling/ir.json",
+    "assets": "tests/papers/dynamic_window/output_docling/docling_assets",
+    "blocks": "tests/papers/dynamic_window/output_docling/blocks.json",
+    "result": "tests/papers/dynamic_window/output_docling/result.json"
+  },
+  "findings": [
+    {
+      "level": "WARN",
+      "code": "coverage_ok",
+      "message": "char coverage 92%"
+    }
+  ]
+}

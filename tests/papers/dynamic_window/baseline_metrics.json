@@ -1,5 +1,6 @@
 {
   "id": "dynamic_window",
+  "backend": "pymupdf",
   "layout": "old_two_column_superscript",
   "status": "failed",
   "passed": false,
@@ -15,8 +16,8 @@
   "coverage": {
     "code": "coverage_ok",
     "level": "WARN",
-    "percent": 97.0,
-    "message": "token coverage 97%"
+    "percent": null,
+    "message": "char coverage 97%"
   },
   "extract": {
     "pages": 23,
@@ -200,7 +201,7 @@
     {
       "level": "WARN",
       "code": "coverage_ok",
-      "message": "token coverage 97%"
+      "message": "char coverage 97%"
     }
   ]
 }

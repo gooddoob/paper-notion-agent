@@ -1,5 +1,6 @@
 {
   "id": "mdpi_dmd",
+  "backend": "pymupdf",
   "layout": "modern_mdpi",
   "status": "passed",
   "passed": true,
@@ -12,8 +13,8 @@
   "coverage": {
     "code": "coverage_ok",
     "level": "WARN",
-    "percent": 91.0,
-    "message": "token coverage 91%"
+    "percent": null,
+    "message": "char coverage 93%"
   },
   "extract": {
     "pages": 12,
@@ -37,7 +38,7 @@
     {
       "level": "WARN",
       "code": "coverage_ok",
-      "message": "token coverage 91%"
+      "message": "char coverage 93%"
     }
   ]
 }
