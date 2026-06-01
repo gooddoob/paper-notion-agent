@@ -19,6 +19,7 @@ function Import-DotEnv {
 }
 
 $projectPath = Split-Path -Parent $PSScriptRoot
+$env:Path = (Join-Path $projectPath ".venv\Scripts") + [System.IO.Path]::PathSeparator + $env:Path
 
 if (-not (Get-Command wt -ErrorAction SilentlyContinue)) {
     throw "Windows Terminal command 'wt' was not found."
