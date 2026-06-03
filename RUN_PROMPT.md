@@ -1,54 +1,54 @@
-사용자가 지정한 PDF 경로를 Claude가 사령관으로 지휘해서 처리해줘.
+# RUN_PROMPT — 논문 PDF → 한국어 → Notion (v2: Docling + validator 게이트)
 
-PDF 경로 규칙:
-- 사용자가 `"C:\...\paper.pdf"` 같은 경로를 주면 그 경로를 그대로 쓴다.
-- PDF를 `input\paper.pdf`로 복사하지 않는다.
-- 사용자가 경로를 주지 않았으면 임의로 시작하지 말고 PDF 경로를 물어본다.
-- 경로에 공백이나 한글이 있어도 PowerShell 인자로 안전하게 따옴표 처리한다.
+사용자가 PDF 경로를 주면 Claude가 사령관으로 아래 흐름을 지휘한다.
 
-핵심 원칙:
-- Claude는 긴 논문 본문을 직접 읽거나 번역하지 않는다.
-- PDF 텍스트/그림 추출은 LLM이 아니라 코드 기반 추출기 `tools\extract_pdf_layout_ir.py`가 맡는다.
-- 추출기는 제어문자, 로고성 텍스트, 러닝헤더/푸터를 제거한다.
-- `1. Introduction`, `2. ...`, `References` 같은 논문 구조 heading은 page heading이 아니라 실제 heading block으로 승격한다.
-- 긴 PyMuPDF 텍스트 블록은 문단 단위로 재분할한다.
-- Gemini는 추출된 JSON의 영어 텍스트 항목만 batch 단위로 번역한다.
-- Claude는 JSON 존재 여부, 파일 크기, 유효한 JSON 여부, page/block/media 개수 같은 기계적 검수만 한다.
-- Notion 게시 단계에서 표시 수식/행렬은 원본 PDF crop 이미지로 보존하고, 문장 안의 명확한 수식은 추출기가 span 좌표 기반으로 `$...$` 처리한 뒤 safe inline equation rich text로 변환한다.
+## PDF 경로 규칙
+- 사용자가 준 경로를 그대로 쓴다. `input\paper.pdf`로 **복사하지 않는다**.
+- 경로를 안 줬으면 임의로 시작하지 말고 물어본다.
+- 공백·한글 경로는 큰따옴표로 안전하게 감싼다.
 
-진행 순서:
-1. 사용자가 준 PDF 경로를 `$pdf`로 잡는다. 예: `$pdf = "C:\Users\User1\Desktop\Potokar22icra.pdf"`
-2. 코드 기반 추출을 실행한다.
+## 핵심 원칙
+- Claude는 본문을 직접 읽거나 번역하지 않는다. **명령 실행 · 게이트 결과 검수 · 사용자 확인**만 한다.
+- 모든 Python은 **프로젝트 venv**로 실행: `.venv\Scripts\python.exe` (전역 `python` 아님).
+- 파이프라인은 `run_paper.py` 하나가 담당: 추출(Docling) → 추출 게이트 → 번역(Gemini) → dry-run → **게시 게이트**.
+- **validator가 0 FAIL이어야만 라이브 게시한다.** 도구에 박혀 있어 `--publish` 없이는 Notion에 절대 안 쓴다.
+- 표시 수식·행렬·그림은 원본 crop 이미지로 보존. 문장 속 인라인 수식은 깨끗하면 텍스트.
 
+## 진행 순서
+
+1. 경로를 `$pdf`로 잡는다. 예: `$pdf = "D:\download\paper.pdf"`
+
+2. **dry-run까지 한 번에** (추출→게이트→번역→dry-run→게이트, 라이브 게시는 안 함):
 ```powershell
-python .\tools\extract_pdf_layout_ir.py $pdf --output .\output\paper_layout_ir.json --output-dir .\output\layout_assets
+.venv\Scripts\python.exe run_paper.py "$pdf"
+```
+   결과 신호:
+   - `>>> GATE PASSED. Dry-run only` → 통과, 게시 대기
+   - `>>> STOP: extraction failed the gate` → 추출 불량(번역·게시 안 함, 쿼터 절약)
+   - `>>> STOP: dry-run failed the gate` → 게시 안 함
+
+3. Claude는 **게이트의 FAIL/WARN 코드와 dry-run 요약을 사용자에게 보고**한다. FAIL이 있으면 라이브로 넘어가지 말고 원인부터 설명한다.
+
+4. 게이트 통과 + **사용자 동의 시** 라이브 게시:
+   - 기존 페이지 교체: `--publish --page-id <기존ID> --replace`
+   - 새 페이지: `--publish` (부모 페이지 설정 필요)
+```powershell
+.venv\Scripts\python.exe run_paper.py "$pdf" --publish --page-id <기존ID> --replace
+```
+   성공 시 `>>> PUBLISHED: <url>`. Claude는 URL을 전달한다.
+
+5. (권장) 라이브 페이지 재검사로 실제 0 FAIL 확인:
+```powershell
+.venv\Scripts\python.exe tests\validate_live_page.py <페이지ID>
 ```
 
-3. `output\paper_layout_ir.json`이 유효한 JSON이고 sections/blocks/media 개수가 0이 아닌지 확인한다.
-4. Gemini batch 번역을 실행한다.
+## 실패 처리
+- 추출/번역/게시 실패 시 **처음부터 다시 하지 않는다.** 번역은 BatchSize별 chunk 캐시로 이어진다.
+- Gemini 쿼터 소진 시 기다렸다가 같은 BatchSize로 재개.
+- **게이트 FAIL은 버그가 아니라 안전장치** — 깨진 결과의 라이브 유출을 막은 것이니 원인(추출 품질·수식·citation)을 먼저 본다.
+- 백그라운드 작업 중단 시 `Stop-Process -Name powershell/pwsh/node` 같은 **광역 종료 금지** (무관한 작업까지 죽임). Claude의 Stop Task로 멈추거나 특정 PID만 종료한다.
 
-```powershell
-.\tools\Invoke-GeminiTranslateIrChunks.ps1 -IrPath .\output\paper_layout_ir.json -OutputPath .\output\paper_layout_translated.json -BatchSize 1 -Model gemini-3-flash-preview -LogPath .\logs\translator_live.log
-```
-
-5. `output\paper_layout_translated.json`이 유효한 JSON인지 확인한다.
-6. Notion DryRun을 실행한다.
-
-```powershell
-python .\tools\publish_notion_layout.py --translated-json .\output\paper_layout_translated.json --blocks-output .\output\notion_layout_blocks.json --result-output .\output\notion_layout_publish_result.json --dry-run
-```
-
-7. DryRun에서 논문 그림 이미지, 수식 이미지, inline equation 개수, 본문에 노출된 `$...$` 잔여물이 없는지 확인한다.
-8. DryRun이 성공하면 실제 게시한다.
-
-```powershell
-python .\tools\publish_notion_layout.py --translated-json .\output\paper_layout_translated.json --blocks-output .\output\notion_layout_blocks.json --result-output .\output\notion_layout_publish_result.json
-```
-
-실패 처리:
-- 추출이 실패하면 Gemini로 우회하지 말고 코드 기반 추출기 오류를 수정한다.
-- 번역 batch가 실패하면 전체 추출부터 다시 하지 말고 번역 chunk 캐시를 기준으로 실패 batch부터 재시도한다.
-- 게시가 실패하면 같은 페이지를 반복 생성하지 말고 DryRun JSON과 Notion 오류를 먼저 확인한다.
-- Claude는 실패 로그와 파일 상태만 보고 다음 실행을 조율한다.
-- 실패한 백그라운드 작업을 멈출 때 `Stop-Process -Name powershell`, `Stop-Process -Name pwsh`, `Stop-Process -Name node`처럼 광범위한 프로세스 종료 명령을 쓰지 않는다. 이 명령은 4분할 로그 감시 pane과 무관한 작업까지 죽인다.
-- Claude Code 안의 백그라운드 작업은 Claude의 Stop Task 기능으로 중단하거나, 반드시 특정 PID를 확인한 뒤 그 PID만 종료한다.
+## 비고
+- 기본 추출 백엔드 = Docling. 옛날/깨진 폰트 PDF는 추출 게이트(낮은 coverage 등)에서 걸러진다.
+- 스캔본(이미지 PDF)은 OCR이 꺼져 있어 현재 미지원 — 추출 게이트에서 잡힌다.
+- (구) `tools\extract_pdf_layout_ir.py` 직접 호출 방식은 `--backend pymupdf` 폴백으로만 남아 있다.
