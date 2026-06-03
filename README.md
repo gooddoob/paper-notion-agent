@@ -185,4 +185,3 @@ Gemini 서버 용량 또는 계정 한도 문제입니다. `translate.log`를 �
 
 - [상세 파이프라인 설명](docs/DETAILED_WORKFLOW.md)
 - [실행 지침](RUN_PROMPT.md)
-- [개발 협업 계획](COLLAB_PLAN.md)

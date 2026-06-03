@@ -23,18 +23,12 @@ PDF -> paper-ir-v2 JSON
 - 그림/표/수식은 asset PNG로 저장합니다.
 - 일반 논문에서 문단 구조가 안정적입니다.
 
-### pymupdf_fallback.py
+### PyMuPDF fallback
 
-PyMuPDF 기반 fallback 자리입니다.
-
-현재 `run_paper.py --backend pymupdf`는 이 어댑터 대신 기존 `tools/extract_pdf_layout_ir.py`의 `build_ir()`를 직접 호출합니다.
+별도 adapter 파일은 두지 않고, `run_paper.py --backend pymupdf`가 기존 `tools/extract_pdf_layout_ir.py`의 `build_ir()`를 직접 호출합니다.
 
 ### grobid_backend.py
 
 GROBID와 PyMuPDF를 결합하려던 실험 backend입니다.
 
 GROBID 서버가 필요하므로 기본 흐름에서는 사용하지 않습니다.
-
-### marker_backend.py
-
-향후 Marker backend 후보입니다. 아직 구현되어 있지 않습니다.

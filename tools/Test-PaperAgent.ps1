@@ -34,12 +34,15 @@ $root = Resolve-Path -LiteralPath "."
 Status "project root" (Test-Path ".\tools") $root.Path
 
 $required = @(
-    ".\output",
-    ".\logs",
+    ".\run_paper.py",
     ".\tools\extract_pdf_layout_ir.py",
     ".\tools\Invoke-GeminiTranslateIrChunks.ps1",
-    ".\tools\Invoke-GeminiPaperToNotion.ps1",
     ".\tools\publish_notion_layout.py",
+    ".\tools\Start-PaperAgent.ps1",
+    ".\tools\Run-Orchestrator.ps1",
+    ".\tools\Watch-Log.ps1",
+    ".\extractor_backends\docling_backend.py",
+    ".\validator\validator.py",
     ".\.claude\agents\paper-reader.md",
     ".\.claude\agents\paper-translator.md",
     ".\.claude\agents\notion-publisher.md"
