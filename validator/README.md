@@ -1,36 +1,41 @@
-# validator
+# Validator
 
-Blocks Notion publish when the IR / translated JSON / dry-run is broken.
-This is the gate that should have stopped the broken "Dynamic Window" page from
-going live. **Publish is only allowed after the validator passes.**
+validator는 Notion에 깨진 결과가 올라가는 것을 막는 품질 게이트입니다.
 
-Two axes — both required. Defect-absence alone is NOT enough: a backend that
-silently drops content scores perfectly on safety while being useless. Coverage
-catches that.
+## 역할
 
-## Hard Safety Gates (any failure => block publish)
-- no KaTeX-parse-failing inline equation (validated, not just "looks ok")
-- no empty citation: `[]`, `[ ]`, `[□]`
-- no tofu / replacement / private-use glyphs anywhere
-- no broken inline-math delimiters
-- no missing `image_path` for figure/equation blocks
-- IR / translated JSON matches schema
-- Notion dry-run produces valid blocks
+```text
+Notion blocks + IR + 원본 PDF 텍스트
+  -> 검사
+  -> FAIL 또는 WARN 반환
+```
 
-## Completeness Gates (catch "doesn't crash but drops content")
-- normalized-token coverage: extracted alnum/token length ÷ raw-PDF token length
-  - compare on NORMALIZED tokens (strip header/footer, page numbers, broken spaces)
-  - flag BOTH too-low (missing content) AND too-high 130–180% (duplicated /
-    repeated header-footer / scrambled reading order)
-  - cross-check denominator against GROBID body text when available (cleaner)
-- per-page text coverage
-- figure count vs PDF image/crop-candidate count
-- equation_image count vs equation-like region count
-- paragraph count/page within sane band (too-low or too-high => fail)
-- "sentence-per-paragraph" fragmentation score
+FAIL이 하나라도 있으면 live publish를 하지 않는 것이 원칙입니다.
 
-## Calibration
-Thresholds are WARN vs FAIL and must be tuned on the test corpus
-(tests/papers/). Reading-order correctness can't be fully checked by proxy —
-keep 1–2 human-eyeballed golden snapshots as anchors.
-"""
+## 주요 검사
+
+- 깨진 inline equation
+- 빈 인용
+- replacement character
+- private-use glyph
+- 제어문자
+- 이미지 파일 누락
+- 문단 파편화
+- 원본 PDF 대비 추출 텍스트 커버리지
+
+## 사용 위치
+
+`run_paper.py`는 validator를 두 번 사용합니다.
+
+1. 번역 전 영어 IR 검사
+2. 게시 전 한국어 Notion block 검사
+
+첫 번째 gate에서 실패하면 Gemini 번역을 시작하지 않습니다. 두 번째 gate에서 실패하면 Notion 게시를 하지 않습니다.
+
+## 실행 예시
+
+```powershell
+.\.venv\Scripts\python.exe -m validator.validator --blocks .\output_adhoc\paper\blocks.json
+```
+
+실제 프로젝트 실행에서는 보통 `run_paper.py`가 자동으로 호출합니다.

@@ -6,6 +6,7 @@
 
 # --- Generated artifacts (all regenerable) ---
 /output/
+/output_adhoc/
 /logs/
 /tests/papers/*/source.pdf
 /tests/papers/*/output/

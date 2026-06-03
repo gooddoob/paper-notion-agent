@@ -1,52 +1,68 @@
-# Paper Notion Agent Instructions
+# 에이전트 운영 지침
 
-This project translates English academic PDFs into Korean Notion pages while preserving figures, displayed equations, matrix layouts, citations, labels, and technical terms. Claude is the orchestrator. Deterministic Python extraction reads the PDF. Gemini only translates extracted text chunks.
+이 프로젝트에서 Claude Code 또는 Codex는 사령관 역할을 합니다. 긴 논문을 직접 읽거나 직접 번역하는 역할이 아닙니다.
 
-## Workflow
+## 역할
 
-When asked to process a paper:
+```text
+사령관 에이전트
+  - 사용자 요청 해석
+  - PDF 경로 확인
+  - 파이프라인 명령 실행
+  - 로그와 validator 결과 확인
+  - 사용자에게 진행 상황 보고
 
-1. Use the PDF path provided by the user. Do not copy it to `input/paper.pdf` unless the user explicitly asks. If no path is provided, ask for the PDF path before starting.
-2. Run code-based PDF layout extraction. Do not use Gemini for PDF text extraction.
+PDF 추출기
+  - Docling 또는 PyMuPDF로 PDF 구조 추출
 
-```powershell
-python .\tools\extract_pdf_layout_ir.py "<USER_PDF_PATH>" --output .\output\paper_layout_ir.json --output-dir .\output\layout_assets
+Gemini CLI
+  - 영어 텍스트만 한국어로 번역
+
+Notion 게시기
+  - 번역된 구조를 Notion 페이지로 게시
+
+validator
+  - 깨진 결과가 게시되지 않도록 차단
 ```
 
-3. Check mechanically, not semantically: `output/paper_layout_ir.json` is valid JSON, section count is nonzero, block count is nonzero, and media/image count is plausible. Displayed equations and matrices should appear as `equation_image` blocks with local image paths. Running headers, footers, logo/control-character text, and page-only headings should not dominate the Notion output; logical paper headings should appear as heading blocks.
-4. Run Gemini chunked translation from the extracted IR:
+## 반드시 지킬 것
+
+- `.env`를 출력하거나 커밋하지 않습니다.
+- 사용자가 준 PDF 경로를 임의로 바꾸지 않습니다.
+- `input/paper.pdf`로 복사하는 구식 흐름을 기본값으로 사용하지 않습니다.
+- validator FAIL이 있으면 `--publish`를 실행하지 않습니다.
+- Gemini 번역 실패 시 전체를 무작정 처음부터 다시 시작하지 않습니다. batch 캐시를 활용합니다.
+- 광역 프로세스 종료 명령을 사용하지 않습니다.
+
+## 권장 명령
 
 ```powershell
-.\tools\Invoke-GeminiTranslateIrChunks.ps1 -IrPath .\output\paper_layout_ir.json -OutputPath .\output\paper_layout_translated.json -BatchSize 1 -Model gemini-3-flash-preview -LogPath .\logs\translator_live.log
+.\.venv\Scripts\python.exe run_paper.py "<PDF 경로>"
 ```
 
-5. Confirm `output/paper_layout_translated.json` is valid JSON and contains Korean fields such as `title_ko`, section `heading_ko`, paragraph `text_ko`, and figure `caption_ko`.
-6. Run Notion DryRun:
+게시 승인 후:
 
 ```powershell
-python .\tools\publish_notion_layout.py --translated-json .\output\paper_layout_translated.json --blocks-output .\output\notion_layout_blocks.json --result-output .\output\notion_layout_publish_result.json --dry-run
+.\.venv\Scripts\python.exe run_paper.py "<PDF 경로>" --publish
 ```
 
-7. If DryRun passes, publish:
+기존 페이지 교체:
 
 ```powershell
-python .\tools\publish_notion_layout.py --translated-json .\output\paper_layout_translated.json --blocks-output .\output\notion_layout_blocks.json --result-output .\output\notion_layout_publish_result.json
+.\.venv\Scripts\python.exe run_paper.py "<PDF 경로>" --publish --page-id <페이지_ID> --replace
 ```
 
-## Logging
+## 보고 방식
 
-- Extraction output: `output/paper_layout_ir.json`
-- Extracted assets: `output/layout_assets/`
-- Translation progress logs: `logs/translator_live.log`
-- Notion preview/result: `output/notion_layout_blocks.json`, `output/notion_layout_publish_result.json`
+사용자에게는 다음을 간단히 알려줍니다.
 
-## Constraints
+- 현재 단계
+- 성공/실패 여부
+- 실패했다면 validator 코드 또는 로그의 핵심 원인
+- 결과 폴더 또는 Notion URL
 
-- Do not modify the source PDF.
-- Do not spend Claude tokens translating long paper prose unless explicitly requested.
-- Do not spend Claude tokens reading the paper body for semantic QA during normal runs.
-- Do not translate equations, variable names, model names, dataset names, citation markers, or labels like `Figure 1`, `Table 2`, `Eq. (3)`.
-- Do not replace the deterministic PDF extractor with LLM extraction.
-- Convert inline math to Notion inline equation when the extractor has safely wrapped it in `$...$` using span coordinates or when the PDF text already has explicit math delimiters. Unsafe or ambiguous fragments must fall back to plain text without exposing literal `$` delimiters.
-- Do not use broad process kills such as `Stop-Process -Name powershell`, `Stop-Process -Name pwsh`, or `Stop-Process -Name node` during recovery. Those commands kill the 4-pane log watchers and unrelated jobs. Stop Claude background tasks through the tool UI, or terminate only a verified specific PID.
-- Do not print `NOTION_API_KEY`.
+## 금지
+
+- 사용자의 토큰, 개인 PDF, 로그 전체를 공개적으로 노출하지 않습니다.
+- Gemini 응답 전체를 불필요하게 대화창에 붙여 넣지 않습니다.
+- 깨진 dry-run 결과를 사용자가 명시적으로 승인하지 않았는데 Notion에 올리지 않습니다.

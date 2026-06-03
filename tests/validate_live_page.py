@@ -59,7 +59,10 @@ def fetch_all(page_id, token, version):
 
 def main():
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-    page_id = sys.argv[1] if len(sys.argv) > 1 else "36ecd5df04d48134a153e18b40f7d450"
+    if len(sys.argv) < 2:
+        print("Usage: python tests/validate_live_page.py <page_id>")
+        sys.exit(2)
+    page_id = sys.argv[1].replace("-", "")
     env = load_env(ROOT / ".env")
     token = env.get("NOTION_API_KEY")
     version = env.get("NOTION_VERSION", "2022-06-28")

@@ -213,7 +213,7 @@ Rules:
 }
 
 if ([string]::IsNullOrWhiteSpace($PdfPath)) {
-    throw "PdfPath is required. Example: -PdfPath `"C:\Users\User1\Desktop\paper.pdf`""
+    throw "PdfPath is required. Example: -PdfPath `"D:\download\paper.pdf`""
 }
 if (-not (Test-Path -LiteralPath $PdfPath)) {
     throw "PDF not found: $PdfPath"

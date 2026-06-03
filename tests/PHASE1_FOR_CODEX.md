@@ -1,36 +1,20 @@
-# Phase 1 — test corpus harness (Codex task)
+# Phase 1 - 테스트 corpus 구축
 
-Goal: prove the pipeline generalizes beyond 1 paper. Build a harness that runs
-every paper in `tests/papers/manifest.json` through the pipeline and records
-validator metrics, so backend changes (Phase 2+) can be scored on safety +
-completeness across diverse layouts.
+목표는 여러 PDF에서 같은 파이프라인이 안정적으로 동작하는지 확인하는 것입니다.
 
-## Build: `tests/run_corpus.py`
-For each entry in `manifest.json` that has `tests/papers/<id>/source.pdf`:
-1. extract:  `python tools/extract_pdf_layout_ir.py <pdf> --output tests/papers/<id>/output/ir.json --output-dir tests/papers/<id>/output/assets`
-2. (optional, costs quota) translate via `tools/Invoke-GeminiTranslateIrChunks.ps1` (BatchSize 5). For Phase 1 metrics, translation is NOT required — validate the IR + a publish dry-run.
-3. dry-run:  `python tools/publish_notion_layout.py --translated-json <ir-or-translated> --blocks-output tests/papers/<id>/output/blocks.json --result-output .../result.json --dry-run`
-4. validate: call `validator.validator.validate(blocks, ir=ir, raw_pdf_text=<fitz text of pdf>)`
-5. write `tests/papers/<id>/baseline_metrics.json`:
-   `{ "id", "fail_by_code": {...}, "warn_by_code": {...}, "blocks", "coverage", "passed": bool }`
-6. print a summary table across all papers; exit nonzero if any FAIL.
+## 해야 할 일
 
-## Contract / reuse (do NOT reimplement)
-- validator API: `from validator.validator import validate, FAIL, WARN` (already done)
-- live-page check, if needed: `tests/validate_live_page.py <page_id>`
-- existing CLIs are documented in `RUN_PROMPT.md`
+- `tests/run_corpus.py`로 corpus를 순회합니다.
+- 각 논문마다 추출, dry-run, validator를 실행합니다.
+- 결과를 `baseline_metrics.json`에 저장합니다.
+- 기본값으로는 번역을 실행하지 않습니다.
 
-## Populate the corpus (needs the user to drop PDFs)
-manifest already lists: mdpi_dmd (good), dynamic_window (bad), + TODO ieee /
-arxiv / scanned. Put each PDF at `tests/papers/<id>/source.pdf`.
-PDFs and `output/` are git-ignored (large) — commit only `baseline_metrics.json`
-and a fetch note.
+## 성공 기준
 
-## Definition of done
-`python tests/run_corpus.py` runs all papers, writes baseline_metrics.json each,
-prints a safety+completeness table. This becomes the scoreboard for Phase 2
-(GROBID) backend selection.
+- 테스트 PDF가 없으면 건너뜁니다.
+- PDF가 있으면 backend 결과와 validator 결과를 기록합니다.
+- FAIL이 있으면 전체 실행은 실패 코드로 끝납니다.
 
-## Review gate (Claude)
-Anything that touches publish (or changes what counts as a FAIL) → Claude reviews
-before merge to redesign/phase0.
+## 주의
+
+개인 PDF는 GitHub에 올리지 않습니다. `source.pdf`는 로컬에만 둡니다.

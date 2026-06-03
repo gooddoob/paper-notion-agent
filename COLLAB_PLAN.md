@@ -1,58 +1,52 @@
-# Collaboration plan — paper → Notion agent
+# 개발 협업 계획
 
-Single source of truth for how we proceed and who does what. Show this to both
-Codex and Claude at the start of any session.
+이 파일은 개발 과정에서의 기준 문서입니다.
 
-## Goal & hard constraints
-- Translate English ML papers → Korean → publish to Notion, **generalizing across
-  PDF layouts** (not overfit to one paper).
-- **No paid translation API.** Use already-subscribed LLMs via CLI (Gemini / Antigravity).
-- **A page must pass the validator before publish.** Broken output never goes live.
-- **Git**: `main` = working baseline (tag `v1-baseline`). All work on branches
-  (current: `redesign/phase0`). **Never commit `.env`.**
+## 목표
 
-## Pipeline
-`orchestrator → extractor backend → validator → translation (BatchSize 5) → publish (dry-run → live)`
+영어 논문 PDF를 한국어로 번역해 Notion에 게시하되, 다양한 PDF 레이아웃에 대응할 수 있는 구조를 만든다.
 
-## Phase roadmap & owners
-| Phase | What | Owner |
+## 핵심 제약
+
+- 유료 번역 API를 추가로 사용하지 않습니다.
+- 이미 로그인된 Gemini CLI를 번역에 사용합니다.
+- Claude/Codex는 사령관 역할을 하며 긴 논문을 직접 번역하지 않습니다.
+- validator를 통과하지 못한 페이지는 게시하지 않습니다.
+- `.env`, 개인 PDF, 로그, 산출물은 GitHub에 올리지 않습니다.
+
+## 현재 파이프라인
+
+```text
+orchestrator
+  -> extractor backend
+  -> validator
+  -> translation
+  -> Notion dry-run
+  -> validator
+  -> live publish
+```
+
+## backend 상태
+
+| backend | 상태 | 설명 |
 |---|---|---|
-| 0 | validator (safety + completeness) + KaTeX gate + publisher demotion | **Claude — ✅ DONE** |
-| 1 | multi-paper test corpus + metrics harness | **Codex** |
-| 2 | GROBID + PyMuPDF hybrid backend | code done (plumbing Codex + alignment Claude). **DEFERRED** — needs a GROBID server (Docker/Java), neither installed. Revisit when available. |
-| 3 | **Docling backend — now PRIMARY** (pip, no Docker/Java), then Marker | **Codex** implements · **Claude** reviews + owns alignment if needed |
-| 4 | common IR adapter stabilization | **Claude** |
-| 5 | translation (BatchSize 5) + publish wiring | **Codex** |
+| Docling | 현재 기본 | 설치가 쉽고 문단 구조가 안정적입니다. |
+| PyMuPDF | fallback | 수식 crop에는 강하지만 문단 파편화가 생길 수 있습니다. |
+| GROBID | 보류 | Docker 또는 Java 기반 서버가 필요합니다. |
+| Marker | 미구현 | 향후 후보입니다. |
 
-Principle: within a phase, **judgment/correctness core = Claude, well-specified
-implementation/plumbing = Codex.**
+## 개발 원칙
 
-## Cross-cutting rules
-- Whoever implements, **the other reviews.**
-- **ANY code that touches publish, or changes what counts as a validator FAIL →
-  Claude reviews before merge.** (This is the gate that stops broken pages going live.)
-- The **validator is the single source of truth** for "is this publishable."
-- Inline math: **validated-only** (KaTeX must parse, else demote to plain text).
-- Display equations / matrices: **crop image by default** (don't reconstruct LaTeX).
+- publish 또는 validator FAIL 기준을 바꾸는 코드는 반드시 리뷰가 필요합니다.
+- 표시 수식과 행렬은 기본적으로 이미지 crop을 사용합니다.
+- inline 수식은 안전하게 검증된 경우에만 Notion equation으로 변환합니다.
+- 깨질 가능성이 있는 수식은 평문으로 demote합니다.
+- 테스트 corpus에서 validator 결과를 확인한 뒤 backend를 판단합니다.
 
-## Codex — your job (current)
-1. ✅ Phase 1 (`tests/run_corpus.py`) and Phase 2 GROBID plumbing — done & reviewed.
-2. **NOW: Docling backend** — implement `extractor_backends/docling_backend.py` per
-   `tests/PHASE3_DOCLING_FOR_CODEX.md` (GROBID parked: no Docker/Java locally).
-3. **Reuse, don't reinvent**: validator API (`validator.validator.validate`),
-   existing tool CLIs (`RUN_PROMPT.md`). **Do not modify KaTeX/publish-safety logic
-   without Claude review.**
+## 현재 권장 실행
 
-## Claude — my job
-- Phase 0 ✅, Phase 2 alignment ✅ (synthetic-tested). Next: **review Docling backend**,
-  **calibrate alignment when a real backend run lands**, **Phase 4 IR adapter**, plus
-  **review of all publish-touching code** and benchmark interpretation / backend pick.
+```powershell
+.\.venv\Scripts\python.exe run_paper.py "<PDF 경로>"
+```
 
-## Current status
-Phase 0 ✅ · Phase 1 ✅ · Phase 2 code complete but **NOT validated end-to-end**
-(GROBID needs Docker/Java — neither installed).
-**PIVOT (decided): evaluate Docling first** — pip-installable, no service. GROBID
-parked until a server exists.
-**Next action: Codex implements `extractor_backends/docling_backend.py`** per
-`tests/PHASE3_DOCLING_FOR_CODEX.md`, scored by `tests/run_corpus.py`. Still needs
-more test PDFs (ieee / arxiv / scanned) in `tests/papers/<id>/source.pdf`.
+기본 실행은 dry-run까지만 수행합니다. 실제 게시에는 `--publish`가 필요합니다.

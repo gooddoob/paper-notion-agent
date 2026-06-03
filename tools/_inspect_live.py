@@ -1,3 +1,4 @@
+import argparse
 import os, re, sys, io, json, time
 from collections import Counter
 import requests
@@ -18,7 +19,11 @@ def load_env(path):
 env = load_env(os.path.join(ROOT, '.env'))
 TOKEN = env.get('NOTION_API_KEY') or os.environ.get('NOTION_API_KEY')
 VERSION = env.get('NOTION_VERSION', '2022-06-28')
-PAGE = '36ecd5df04d48134a153e18b40f7d450'
+
+parser = argparse.ArgumentParser(description='Inspect a live Notion page by page id.')
+parser.add_argument('page_id', help='Notion page id to inspect')
+args = parser.parse_args()
+PAGE = args.page_id.replace('-', '')
 
 if not TOKEN:
     print('NO NOTION_API_KEY found'); sys.exit(1)

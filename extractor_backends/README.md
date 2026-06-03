@@ -1,38 +1,40 @@
-# extractor_backends
+# 추출 backend
 
-Adapter layer for PDF → `paper_layout_ir.json`.
+이 폴더는 PDF를 공통 IR JSON으로 바꾸는 backend들을 담고 있습니다.
 
-## Contract (the whole point of this folder)
+## 공통 계약
 
-**Every backend MUST emit the same `paper_layout_ir.json` schema**, regardless of
-how it parses the PDF. The rest of the pipeline (translator, validator, publisher)
-only sees the IR — it never knows which backend produced it. This is what lets us
-swap/benchmark backends without touching downstream code.
+모든 backend는 같은 형태의 IR을 반환해야 합니다.
 
-A backend is a module exposing:
-
-```python
-def extract(pdf_path: str, output_dir: str) -> dict:
-    """Return a dict matching the paper_layout_ir schema and write image/equation
-    crops under output_dir. Raise on unrecoverable failure (do NOT emit partial IR
-    silently — the validator's coverage gate is what decides 'good enough')."""
+```text
+PDF -> paper-ir-v2 JSON
 ```
 
-## Backends (benchmark order = ROI order)
+게시기와 번역기는 backend가 무엇인지 몰라도 같은 IR을 처리할 수 있어야 합니다.
 
-| Backend | Strength | Status |
-|---|---|---|
-| `pymupdf_fallback.py` | geometry, raw spans, image/equation crop. Wraps the original `tools/extract_pdf_layout_ir.py`. Always available, no service. | v1 (works on MDPI/DMD) |
-| `grobid_backend.py` | logical structure, title, authors, abstract, sections, **references, citations**. TEI XML. NO image/equation crops → hybrid with PyMuPDF. | Phase 2 plumbing done; alignment pending (Claude) |
-| `docling_backend.py` | reading order, layout, tables, formulas. | TODO (Phase 3) |
-| `marker_backend.py` | Markdown/JSON, equation/inline-math/image extraction. Model-heavy. | TODO (Phase 3, last) |
+## backend 목록
 
-## GROBID is a hybrid, not a drop-in
+### docling_backend.py
 
-GROBID does NOT produce figure/equation crops. The GROBID backend must:
-1. GROBID → logical structure (sections, refs, citations, authors)
-2. PyMuPDF → page geometry, raw spans, image blocks, crop candidates
-3. **align** GROBID paragraphs to PyMuPDF rects (normalized text-shingle matching),
-   then insert figure/equation crops near the right logical section.
-4. on low alignment confidence → fall back to page-order insertion (never insert
-   into the wrong section), and/or compare with Docling/Marker.
+현재 기본 backend입니다.
+
+- Docling으로 PDF 구조를 읽습니다.
+- 텍스트, 그림, 표, 수식을 순서대로 IR에 넣습니다.
+- 그림/표/수식은 asset PNG로 저장합니다.
+- 일반 논문에서 문단 구조가 안정적입니다.
+
+### pymupdf_fallback.py
+
+PyMuPDF 기반 fallback 자리입니다.
+
+현재 `run_paper.py --backend pymupdf`는 이 어댑터 대신 기존 `tools/extract_pdf_layout_ir.py`의 `build_ir()`를 직접 호출합니다.
+
+### grobid_backend.py
+
+GROBID와 PyMuPDF를 결합하려던 실험 backend입니다.
+
+GROBID 서버가 필요하므로 기본 흐름에서는 사용하지 않습니다.
+
+### marker_backend.py
+
+향후 Marker backend 후보입니다. 아직 구현되어 있지 않습니다.

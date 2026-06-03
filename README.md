@@ -1,132 +1,188 @@
 # Paper Notion Agent
 
-영어 논문 PDF를 코드 기반으로 추출하고, Gemini CLI로 영어 텍스트만 한국어 번역한 뒤, 이미지와 Notion 수식을 포함한 Notion 페이지로 게시하는 프로젝트입니다.
+영어 논문 PDF를 로컬에서 구조화하고, 본문만 한국어로 번역한 뒤, 수식/그림/표/인용을 보존해서 Notion 페이지로 게시하는 Windows용 에이전트 파이프라인입니다.
 
-## 구조
+이 프로젝트의 핵심 원칙은 간단합니다.
+
+- PDF 원문 추출은 LLM에게 맡기지 않고, Docling/PyMuPDF 기반 코드 추출기로 처리합니다.
+- 번역은 Gemini CLI가 담당합니다.
+- Claude Code 또는 Codex는 긴 논문을 직접 번역하지 않고, 실행 순서 관리와 결과 검수만 맡습니다.
+- Notion에 실제 게시하기 전 validator가 깨진 수식, 깨진 문자, 누락 이미지, 문단 파편화 등을 검사합니다.
+
+## 전체 흐름
 
 ```text
-paper-notion-agent/
-  output/                 중간 JSON, 이미지 asset, Notion 블록 결과
-  logs/                   번역 로그
-  tools/
-    extract_pdf_layout_ir.py          PDF -> paper_layout_ir.json + figure/equation crops
-    Invoke-GeminiTranslateIrChunks.ps1  paper_layout_ir.json -> paper_layout_translated.json
-    publish_notion_layout.py          translated JSON -> Notion page with images/equations
-    Invoke-GeminiPaperToNotion.ps1    한 번에 추출 -> 번역 -> 게시
-    Test-PaperAgent.ps1               환경 점검
-    Watch-Log.ps1                     실시간 로그 보기
-    Start-PaperAgent.ps1              4분할 터미널 실행
-  .claude/agents/         Claude Code subagent 정의
+PDF
+  -> Docling/PyMuPDF 추출기
+  -> IR JSON
+  -> validator 1차 검사
+  -> Gemini CLI 배치 번역
+  -> 번역된 IR JSON
+  -> Notion 블록 dry-run
+  -> validator 2차 검사
+  -> Notion 게시
 ```
 
-## 한 번만 준비
+## 준비물
 
-1. Python에서 `PyMuPDF`와 `requests`가 설치되어 있어야 합니다.
-2. Gemini CLI를 설치하고 `gemini` 명령이 PowerShell에서 실행되는지 확인합니다.
-3. Notion에서 integration을 만들고 대상 부모 페이지에 integration을 연결합니다.
-4. `.env.example`을 참고해 환경 변수를 설정합니다.
+Windows PowerShell 기준으로 사용합니다.
 
-PowerShell 예시:
+1. Python 3.10 이상
+2. Git
+3. Windows Terminal
+4. Gemini CLI
+5. Claude Code CLI 또는 Codex CLI
+6. Notion 계정과 Notion integration
+
+Gemini CLI는 먼저 로그인되어 있어야 합니다.
 
 ```powershell
-cd C:\Users\User1\Desktop\paper-notion-agent
-$env:NOTION_API_KEY = "ntn_xxx"
-$env:NOTION_PARENT_PAGE_ID = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+gemini
 ```
 
-환경 점검:
+처음 실행하면 브라우저 로그인 또는 `/auth` 안내가 나옵니다.
+
+## 설치
+
+```powershell
+git clone https://github.com/gooddoob/paper-notion-agent.git
+cd paper-notion-agent
+
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+## 환경 변수 설정
+
+`.env.example` 파일을 복사해서 `.env`를 만듭니다.
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+필수 값:
+
+```text
+NOTION_API_KEY=ntn_xxx
+NOTION_PARENT_PAGE_ID=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+GEMINI_COMMAND=gemini
+ORCHESTRATOR_COMMAND=
+NOTION_VERSION=2026-03-11
+```
+
+`NOTION_API_KEY`는 Notion 개발자 페이지에서 만든 internal integration token입니다.
+
+`NOTION_PARENT_PAGE_ID`는 결과 페이지를 만들 부모 Notion 페이지 ID입니다. 부모 페이지에는 반드시 만든 integration을 연결해야 합니다.
+
+## Notion 연결 방법
+
+1. Notion에서 결과를 모을 빈 페이지를 만듭니다.
+2. 우측 상단 `공유` 또는 `...` 메뉴를 엽니다.
+3. `연결` 또는 `Connections`에서 만든 integration을 추가합니다.
+4. 페이지 URL에서 32자리 page id를 복사합니다.
+5. `.env`의 `NOTION_PARENT_PAGE_ID`에 넣습니다.
+
+자세한 설명은 [상세 흐름 문서](docs/DETAILED_WORKFLOW.md)를 참고하세요.
+
+## 환경 점검
 
 ```powershell
 .\tools\Test-PaperAgent.ps1
 ```
 
-## 기본 실행 흐름
+`NOTION_API_KEY`, `NOTION_PARENT_PAGE_ID`, Gemini CLI, 실행 파일들이 `OK`로 나와야 합니다.
 
-최종 사용 방식은 4분할 터미널을 먼저 띄우고, 좌상단 Claude 창에 PDF 경로를 말로 주는 방식입니다.
+## 가장 쉬운 실행 방식
+
+4분할 터미널을 띄웁니다.
 
 ```powershell
-cd C:\Users\User1\Desktop\paper-notion-agent
 .\tools\Start-PaperAgent.ps1
 ```
 
-창 역할은 다음과 같습니다.
+창의 의미:
 
 ```text
-좌상: Claude 사령관 채팅
-우상: PDF Extractor 로그 - PDF 텍스트/그림/수식 추출 진행도
-좌하: Gemini Translator 로그 - batch 번역 진행도
-우하: Notion Publisher 로그 - DryRun/게시 진행도
+좌상단: Claude 또는 Codex 사령관 채팅
+우상단: PDF 추출 로그
+좌하단: Gemini 번역 로그
+우하단: Notion 게시 로그
 ```
 
-좌상단 Claude 창에 PDF 경로를 포함해서 말하면 됩니다.
+좌상단 Claude 창에 이렇게 말합니다.
 
 ```text
-"C:\Users\User1\Desktop\paper.pdf" 이 PDF를 읽어서 논문 본문만 한국어로 번역하고 Notion에 정리해줘.
+"D:\download\paper.pdf" 이 논문을 한국어로 번역해서 Notion에 정리해줘.
 RUN_PROMPT.md 순서대로 진행해줘.
 ```
 
-터미널 4분할 없이 직접 실행할 때는 아래 순서입니다.
+PDF 경로는 원하는 위치의 실제 PDF 경로로 바꾸면 됩니다. `input/paper.pdf`로 복사할 필요가 없습니다.
+
+## 직접 실행 방식
+
+사령관 없이 한 번에 dry-run까지 실행하려면:
 
 ```powershell
-$pdf = "C:\Users\User1\Desktop\paper.pdf"
-
-python .\tools\extract_pdf_layout_ir.py $pdf --output .\output\paper_layout_ir.json --output-dir .\output\layout_assets
-
-.\tools\Invoke-GeminiTranslateIrChunks.ps1 `
-  -IrPath .\output\paper_layout_ir.json `
-  -OutputPath .\output\paper_layout_translated.json `
-  -BatchSize 1 `
-  -Model gemini-3-flash-preview `
-  -LogPath .\logs\translator_live.log
-
-python .\tools\publish_notion_layout.py `
-  --translated-json .\output\paper_layout_translated.json `
-  --blocks-output .\output\notion_layout_blocks.json `
-  --result-output .\output\notion_layout_publish_result.json `
-  --dry-run
-
-python .\tools\publish_notion_layout.py `
-  --translated-json .\output\paper_layout_translated.json `
-  --blocks-output .\output\notion_layout_blocks.json `
-  --result-output .\output\notion_layout_publish_result.json
+.\.venv\Scripts\python.exe run_paper.py "D:\download\paper.pdf"
 ```
 
-한 번에 실행하려면:
+성공하면 마지막에 다음과 비슷한 메시지가 나옵니다.
+
+```text
+>>> GATE PASSED. Dry-run only (no --publish).
+```
+
+실제 Notion에 새 페이지를 게시하려면:
 
 ```powershell
-.\tools\Invoke-GeminiPaperToNotion.ps1 -PdfPath "C:\Users\User1\Desktop\paper.pdf"
+.\.venv\Scripts\python.exe run_paper.py "D:\download\paper.pdf" --publish
 ```
 
-`-DryRunOnly`를 붙이면 Notion에 실제 게시하지 않고 `output\notion_layout_blocks.json`만 만듭니다.
+기존 Notion 페이지를 교체하려면:
 
-## 데이터 계약
+```powershell
+.\.venv\Scripts\python.exe run_paper.py "D:\download\paper.pdf" --publish --page-id <기존_페이지_ID> --replace
+```
 
-`output\paper_layout_ir.json`은 원문 구조와 이미지 경로만 담습니다. 번역하지 않습니다.
+## 결과 파일
 
-추출 단계에서 다음 정리를 수행합니다.
+기본 결과는 `output_adhoc\<PDF파일명>\` 아래에 생깁니다.
 
-- 제어문자, 로고성 텍스트, 러닝헤더/푸터 제거
-- `1. Introduction`, `2. ...`, `References` 같은 논문 heading 승격
-- 긴 PyMuPDF 텍스트 블록 문단 재분할
-- 표시 수식/행렬을 `equation_image` 블록과 PNG 파일로 보존
-- 문장 속 명확한 inline 수식은 PDF span 좌표를 이용해 `$...$`로 감싸고, 게시 단계에서 Notion inline equation으로 변환
+```text
+ir.json             추출된 논문 구조
+translated.json     Gemini 번역이 붙은 논문 구조
+blocks_en.json      영어 dry-run Notion 블록
+blocks.json         한국어 dry-run Notion 블록
+translate.log       Gemini 번역 로그
+result_dry.json     dry-run 결과
+result_live.json    실제 게시 결과
+docling_assets/     그림, 표, 수식 이미지
+```
 
-`output\paper_layout_translated.json`은 같은 구조를 유지하면서 다음 필드를 추가합니다.
+이 폴더는 재생성 가능한 산출물이므로 GitHub에는 올리지 않습니다.
 
-- `title_ko`
-- 섹션별 `heading_ko`
-- 문단별 `text_ko`
-- 그림 캡션의 `caption_ko`
+## 자주 나는 오류
 
-`image_path`, block `id`, figure `label`, 인용, 변수명, 수식 표현은 보존합니다.
+### Gemini 429 또는 capacity 오류
 
-## 수식 처리
+Gemini 서버 용량 또는 계정 한도 문제입니다. `translate.log`를 보고 나중에 같은 명령을 다시 실행하면 이미 완료된 batch는 캐시를 재사용합니다.
 
-`publish_notion_layout.py`는 게시 단계에서 수식을 처리합니다.
+### Notion 권한 오류
 
-- 독립된 수식 줄과 행렬은 원본 PDF 영역을 crop한 이미지로 보존합니다.
-- 문장 안의 명확한 inline 수식은 추출기가 span의 font size, baseline, font flag를 보고 `$...$`로 감쌉니다.
-- Gemini 번역기는 `$...$` 안의 수식을 번역하거나 재배열하지 않고 그대로 보존해야 합니다.
-- 게시기는 안전 검사를 통과한 `$...$`만 Notion inline equation rich text로 변환하고, 애매하거나 깨질 가능성이 있는 조각은 평문으로 되돌립니다.
+대부분 부모 페이지에 integration을 연결하지 않은 경우입니다. Notion 페이지에서 integration을 다시 연결하세요.
 
-PDF에서 위첨자/아래첨자, 행렬 괄호, 분수식이 이미 일반 텍스트로 깨져 추출되는 경우가 많기 때문에, 표시 수식은 editable LaTeX보다 이미지 보존이 더 안정적입니다.
+### validator가 실패해서 게시가 안 됨
+
+정상적인 안전장치입니다. 깨진 문서가 Notion에 올라가는 것을 막는 단계입니다. 실패 코드와 경고를 확인한 뒤 추출 backend나 원본 PDF를 바꿔야 합니다.
+
+### 결과가 너무 잘게 쪼개짐
+
+가능하면 기본값인 Docling backend를 사용하세요. PyMuPDF fallback은 특정 논문에서는 문단을 과도하게 분할할 수 있습니다.
+
+## 더 자세한 문서
+
+- [상세 파이프라인 설명](docs/DETAILED_WORKFLOW.md)
+- [실행 지침](RUN_PROMPT.md)
+- [개발 협업 계획](COLLAB_PLAN.md)

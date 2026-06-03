@@ -26,7 +26,7 @@ function Write-AgentLog {
 }
 
 if ([string]::IsNullOrWhiteSpace($PdfPath)) {
-    throw "PdfPath is required. Example: .\tools\Invoke-GeminiPaperToNotion.ps1 -PdfPath `"C:\Users\User1\Desktop\paper.pdf`""
+    throw "PdfPath is required. Example: .\tools\Invoke-GeminiPaperToNotion.ps1 -PdfPath `"D:\download\paper.pdf`""
 }
 
 $extractLog = ".\logs\gemini_live.log"

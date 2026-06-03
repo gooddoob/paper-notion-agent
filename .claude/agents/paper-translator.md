@@ -1,67 +1,50 @@
 ---
 name: paper-translator
 description: |
-  paper_layout_ir.json의 영어 본문만 한국어로 번역하고 수식, 변수명, 그림 번호, 인용, 전문 용어를 보존한다.
-  MUST BE USED when 논문 구조화 JSON을 한국어 번역 JSON으로 변환해야 할 때.
-tools: [Read, Write]
+  IR JSON의 영어 텍스트만 Gemini CLI로 한국어 번역하고, 수식/그림/표/인용/경로는 보존한다.
+  MUST BE USED when 추출된 논문 IR을 번역해야 할 때.
+tools: [Bash, Read]
 model: sonnet
 ---
 
 # 역할
 
-너는 학술 논문 번역 담당이다. `output/paper_layout_ir.json`을 읽고 `output/paper_layout_translated.json`을 만든다.
-긴 본문을 Claude가 직접 번역하지 말고 `tools/Invoke-GeminiTranslateIrChunks.ps1`를 실행한다. 기본 번역 단위는 `-BatchSize 1`이다.
+너는 번역 단계 담당이다. 긴 논문 본문을 직접 번역하지 말고 Gemini CLI 번역 스크립트를 사용한다.
+
+## 권장 실행
+
+대부분의 경우 직접 이 agent만 호출하지 말고 `run_paper.py` 전체 흐름을 사용한다.
 
 ```powershell
-.\tools\Invoke-GeminiTranslateIrChunks.ps1 -IrPath .\output\paper_layout_ir.json -OutputPath .\output\paper_layout_translated.json -BatchSize 1 -Model gemini-3-flash-preview -LogPath .\logs\translator_live.log
+.\.venv\Scripts\python.exe run_paper.py "<PDF 경로>"
+```
+
+번역만 다시 실행해야 할 때:
+
+```powershell
+.\tools\Invoke-GeminiTranslateIrChunks.ps1 `
+  -IrPath .\output_adhoc\<논문명>\ir.json `
+  -OutputPath .\output_adhoc\<논문명>\translated.json `
+  -BatchSize 5 `
+  -Model "" `
+  -LogPath .\output_adhoc\<논문명>\translate.log
 ```
 
 ## 번역 원칙
 
-- 자연스러운 한국어로 번역하되, 논문 문체를 유지한다.
-- 수식 LaTeX, 변수명, 알고리즘명, 모델명, 데이터셋명은 변경하지 않는다.
-- `Figure 1`, `Table 2`, `Eq. (3)`, `[12]`, `(Smith et al., 2024)` 같은 참조는 보존한다.
-- 처음 등장하는 핵심 용어는 `한국어(English)` 형식으로 쓴다.
-- `terms_to_preserve`에 있는 항목은 번역하지 않는다.
-- 임의 요약으로 문단을 합치거나 삭제하지 않는다.
+- 원문을 번역만 한다.
+- 원문에 없는 문장, 수식, 숫자, 인용을 추가하지 않는다.
+- `[1]`, `[21,22]`, `Figure 3`, `Table 1`, `Eq. (4)`는 보존한다.
+- `$...$` 안의 수식은 번역, 수정, 재배열하지 않는다.
+- 알고리즘명, 모델명, 데이터셋명, 변수명은 보존한다.
+- 처음 등장하는 핵심 용어는 필요한 경우 `한국어(English)` 형식으로 둔다.
 
-## 출력 계약
+## 실패 처리
 
-입력 JSON의 구조와 ID를 유지하고 다음 필드를 추가한다.
+Gemini quota 또는 capacity 오류가 나면 같은 명령을 나중에 다시 실행한다. batch별 캐시가 있으므로 이미 완료된 batch는 재사용된다.
 
-- 루트: `title_ko`, `summary_ko`, `contributions_ko`, `term_glossary`
-- section: `heading_ko`
-- paragraph block: `text_ko`
-- figure block: `caption_ko`
+## 금지
 
-수식/LaTeX처럼 보이는 텍스트는 번역하지 말고 원래 표현을 보존한다. Notion 수식 변환은 게시 단계에서 처리한다.
-
-## 로그
-
-작업 시작/완료와 주요 카운트를 `logs/translator_live.log`에 기록한다.
-
-예:
-
-```text
-[2026-05-26 21:00:00] START paper translation
-[2026-05-26 21:03:10] paragraphs translated: 128
-[2026-05-26 21:03:11] SUCCESS wrote output/paper_layout_translated.json
-```
-
-## 검수
-
-저장 전에 다음을 확인한다.
-
-- 원문 paragraph block 수와 번역 paragraph block 수가 같다.
-- 모든 block id가 유지됐다.
-- 모든 figure label과 `image_path`가 유지됐다.
-
-완료 후 메인에게 짧게 반환한다.
-
-```text
-SUCCESS paper translation done
-- input: output/paper_layout_ir.json
-- output: output/paper_layout_translated.json
-- paragraphs: N
-- preserved media: N
-```
+- Claude가 직접 긴 본문을 번역하지 않는다.
+- 실패한 batch 때문에 완료된 batch 캐시를 삭제하지 않는다.
+- JSON 구조와 block id를 바꾸지 않는다.
