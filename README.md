@@ -5,7 +5,7 @@
 이 프로젝트의 핵심 원칙은 간단합니다.
 
 - PDF 원문 추출은 LLM에게 맡기지 않고, Docling/PyMuPDF 기반 코드 추출기로 처리합니다.
-- 번역은 Gemini CLI가 담당합니다.
+- 번역은 `.env`의 `GEMINI_COMMAND`에 지정된 CLI가 담당합니다. 기본 권장은 Antigravity CLI(`agy.exe`)입니다.
 - Claude Code 또는 Codex는 긴 논문을 직접 번역하지 않고, 실행 순서 관리와 결과 검수만 맡습니다.
 - Notion에 실제 게시하기 전 validator가 깨진 수식, 깨진 문자, 누락 이미지, 문단 파편화 등을 검사합니다.
 
@@ -16,7 +16,7 @@ PDF
   -> Docling/PyMuPDF 추출기
   -> IR JSON
   -> validator 1차 검사
-  -> Gemini CLI 배치 번역
+  -> Antigravity/Gemini 배치 번역
   -> 번역된 IR JSON
   -> Notion 블록 dry-run
   -> validator 2차 검사
@@ -30,17 +30,38 @@ Windows PowerShell 기준으로 사용합니다.
 1. Python 3.10 이상
 2. Git
 3. Windows Terminal
-4. Gemini CLI
+4. Antigravity CLI 또는 Gemini CLI
 5. Claude Code CLI 또는 Codex CLI
 6. Notion 계정과 Notion integration
 
-Gemini CLI는 먼저 로그인되어 있어야 합니다.
+## Antigravity CLI 준비
 
-```powershell
-gemini
+번역 CLI는 기본적으로 Antigravity CLI 사용을 권장합니다. 이 프로젝트의 환경 변수 이름은 기존 호환성 때문에 `GEMINI_COMMAND`이지만, 실제 값에는 `agy.exe` 경로를 넣어도 됩니다.
+
+1. Antigravity를 설치합니다.
+2. PowerShell에서 `agy`를 실행해 로그인 또는 최초 인증을 끝냅니다.
+
+   ```powershell
+   agy
+   ```
+
+3. `agy` 명령을 찾지 못하면 전체 경로를 확인합니다. 일반적인 Windows 경로는 다음과 같습니다.
+
+   ```text
+   C:\Users\<사용자명>\AppData\Local\agy\bin\agy.exe
+   ```
+
+4. `.env`에는 다음처럼 적습니다.
+
+   ```text
+   GEMINI_COMMAND=C:\Users\<사용자명>\AppData\Local\agy\bin\agy.exe
+   ```
+
+Gemini CLI를 그대로 쓰고 싶으면 아래처럼 설정할 수도 있습니다.
+
+```text
+GEMINI_COMMAND=gemini
 ```
-
-처음 실행하면 브라우저 로그인 또는 `/auth` 안내가 나옵니다.
 
 ## 설치
 
@@ -67,7 +88,7 @@ notepad .env
 ```text
 NOTION_API_KEY=ntn_xxx
 NOTION_PARENT_PAGE_ID=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-GEMINI_COMMAND=gemini
+GEMINI_COMMAND=C:\Users\<사용자명>\AppData\Local\agy\bin\agy.exe
 ORCHESTRATOR_COMMAND=
 NOTION_VERSION=2026-03-11
 ```
@@ -76,15 +97,62 @@ NOTION_VERSION=2026-03-11
 
 `NOTION_PARENT_PAGE_ID`는 결과 페이지를 만들 부모 Notion 페이지 ID입니다. 부모 페이지에는 반드시 만든 integration을 연결해야 합니다.
 
-## Notion 연결 방법
+## Notion integration / connection 만드는 방법
+
+Notion API를 사용하려면 먼저 Notion 개발자 페이지에서 integration을 만들고, 그 integration을 결과를 모을 페이지에 연결해야 합니다.
+
+### 1단계: Notion 개발자 페이지에서 connection 생성
+
+1. 브라우저에서 `https://www.notion.so/my-integrations` 또는 Notion 개발자 페이지의 `Connections`로 이동합니다.
+2. `새 연결` 또는 `New integration`을 누릅니다.
+3. 방식은 `OAuth`가 아니라 **Access token / Internal integration** 방식으로 만듭니다.
+   - 혼자 쓰는 로컬 자동화이므로 OAuth 앱이 필요 없습니다.
+   - 토큰은 요즘 `ntn_`으로 시작할 수 있습니다. 앞에 `secret_`을 붙이지 않습니다.
+4. 연결 이름을 정합니다. 예: `Paper Notion Agent`
+5. 권한은 최소한 아래 기능을 켭니다.
+   - 콘텐츠 읽기
+   - 콘텐츠 업데이트
+   - 콘텐츠 삽입
+6. 저장한 뒤 `Internal Integration Token` 또는 `Access token`을 복사합니다.
+7. `.env`에 넣습니다.
+
+   ```text
+   NOTION_API_KEY=ntn_xxxxxxxxxxxxxxxxx
+   ```
+
+### 2단계: 결과를 모을 Notion 부모 페이지 만들기
 
 1. Notion에서 결과를 모을 빈 페이지를 만듭니다.
-2. 우측 상단 `공유` 또는 `...` 메뉴를 엽니다.
-3. `연결` 또는 `Connections`에서 만든 integration을 추가합니다.
-4. 페이지 URL에서 32자리 page id를 복사합니다.
-5. `.env`의 `NOTION_PARENT_PAGE_ID`에 넣습니다.
+   - 예: `논문 번역 모음`
+2. 이 페이지 아래에 논문별 번역 페이지가 자동 생성됩니다.
+3. 페이지 URL에서 32자리 page id를 복사합니다.
+   - URL 예시:
 
-자세한 설명은 [상세 흐름 문서](docs/DETAILED_WORKFLOW.md)를 참고하세요.
+     ```text
+     https://www.notion.so/논문-번역-모음-36ec3390eeba80a4a11ce55c7690eb5c
+     ```
+
+   - 여기서 마지막 32자리 문자열이 page id입니다.
+   - 하이픈이 있어도 되고 없어도 됩니다.
+4. `.env`에 넣습니다.
+
+   ```text
+   NOTION_PARENT_PAGE_ID=36ec3390eeba80a4a11ce55c7690eb5c
+   ```
+
+### 3단계: 부모 페이지에 connection 연결
+
+토큰을 만들었더라도, Notion 페이지에 connection을 연결하지 않으면 API가 그 페이지를 볼 수 없습니다.
+
+1. Notion에서 부모 페이지를 엽니다.
+2. 우측 상단 `...` 또는 `공유` 메뉴를 엽니다.
+3. `연결`, `Connections`, 또는 `연결 추가` 항목을 찾습니다.
+4. 방금 만든 integration 이름을 선택합니다. 예: `Paper Notion Agent`
+5. 권한 확인 창이 나오면 허용합니다.
+
+이 단계는 “나 자신을 초대”하는 것이 아니라, **내가 만든 Notion API connection을 해당 페이지에 붙이는 작업**입니다.
+
+자세한 내부 동작은 [상세 흐름 문서](docs/DETAILED_WORKFLOW.md)를 참고하세요.
 
 ## 환경 점검
 
@@ -92,7 +160,7 @@ NOTION_VERSION=2026-03-11
 .\tools\Test-PaperAgent.ps1
 ```
 
-`NOTION_API_KEY`, `NOTION_PARENT_PAGE_ID`, Gemini CLI, 실행 파일들이 `OK`로 나와야 합니다.
+`NOTION_API_KEY`, `NOTION_PARENT_PAGE_ID`, 번역 CLI, 실행 파일들이 `OK`로 나와야 합니다.
 
 ## 가장 쉬운 실행 방식
 
@@ -107,7 +175,7 @@ NOTION_VERSION=2026-03-11
 ```text
 좌상단: Claude 또는 Codex 사령관 채팅
 우상단: PDF 추출 로그
-좌하단: Gemini 번역 로그
+좌하단: Antigravity 번역 로그
 우하단: Notion 게시 로그
 ```
 
@@ -152,10 +220,10 @@ PDF 경로는 원하는 위치의 실제 PDF 경로로 바꾸면 됩니다. `inp
 
 ```text
 ir.json             추출된 논문 구조
-translated.json     Gemini 번역이 붙은 논문 구조
+translated.json     한국어 번역이 붙은 논문 구조
 blocks_en.json      영어 dry-run Notion 블록
 blocks.json         한국어 dry-run Notion 블록
-translate.log       Gemini 번역 로그
+translate.log       번역 로그
 result_dry.json     dry-run 결과
 result_live.json    실제 게시 결과
 docling_assets/     그림, 표, 수식 이미지
@@ -165,9 +233,9 @@ docling_assets/     그림, 표, 수식 이미지
 
 ## 자주 나는 오류
 
-### Gemini 429 또는 capacity 오류
+### Antigravity/Gemini capacity 또는 quota 오류
 
-Gemini 서버 용량 또는 계정 한도 문제입니다. `translate.log`를 보고 나중에 같은 명령을 다시 실행하면 이미 완료된 batch는 캐시를 재사용합니다.
+번역 CLI 서버 용량 또는 계정 한도 문제입니다. `translate.log`를 보고 나중에 같은 명령을 다시 실행하면 이미 완료된 batch는 캐시를 재사용합니다.
 
 ### Notion 권한 오류
 

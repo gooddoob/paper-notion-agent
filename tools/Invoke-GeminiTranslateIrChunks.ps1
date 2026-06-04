@@ -6,6 +6,7 @@ param(
     [string]$GeminiCommand = "",
     [string]$Model = "gemini-3-flash-preview",
     [string]$LogPath = ".\logs\translator_live.log",
+    [string]$MirrorLogPath = "",
     [int]$MaxRetries = 6,
     [int]$RetryDelaySeconds = 60,
     [int]$GeminiTimeoutSeconds = 180,
@@ -34,12 +35,20 @@ function Import-DotEnv {
 
 function Write-Log {
     param([string]$Message)
-    $dir = Split-Path -Parent $LogPath
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
-        New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    }
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
-    [System.IO.File]::AppendAllText((Join-Path (Resolve-Path -LiteralPath $dir).Path (Split-Path -Leaf $LogPath)), $line + "`n", [System.Text.UTF8Encoding]::new($false))
+    foreach ($targetPath in @($LogPath, $MirrorLogPath)) {
+        if ([string]::IsNullOrWhiteSpace($targetPath)) { continue }
+        $fullPath = if ([System.IO.Path]::IsPathRooted($targetPath)) {
+            $targetPath
+        } else {
+            Join-Path (Get-Location).Path $targetPath
+        }
+        $dir = Split-Path -Parent $fullPath
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        }
+        [System.IO.File]::AppendAllText($fullPath, $line + "`n", [System.Text.UTF8Encoding]::new($false))
+    }
     Write-Host $line
 }
 
@@ -117,6 +126,79 @@ function Stop-ProcessTree {
     Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
 }
 
+function Join-ProcessArguments {
+    param([object[]]$Arguments)
+
+    $quoted = @()
+    foreach ($arg in $Arguments) {
+        $s = [string]$arg
+        if ([string]::IsNullOrEmpty($s)) {
+            $quoted += '""'
+        } elseif ($s -notmatch '[\s"]') {
+            $quoted += $s
+        } else {
+            $escaped = $s -replace '\\(?=($|"))', '\\' -replace '"', '\"'
+            $quoted += '"' + $escaped + '"'
+        }
+    }
+    return ($quoted -join " ")
+}
+
+function Test-AntigravityCommand {
+    param([string]$CommandText, [string]$ResolvedPath)
+
+    $names = @()
+    if (-not [string]::IsNullOrWhiteSpace($CommandText)) {
+        $names += [System.IO.Path]::GetFileNameWithoutExtension($CommandText)
+        $names += [System.IO.Path]::GetFileName($CommandText)
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ResolvedPath)) {
+        $names += [System.IO.Path]::GetFileNameWithoutExtension($ResolvedPath)
+        $names += [System.IO.Path]::GetFileName($ResolvedPath)
+    }
+    return @($names | Where-Object { $_ -match '^(agy|antigravity)(\.exe)?$' }).Count -gt 0
+}
+
+function Get-AntigravityTranscriptResponse {
+    param([datetime]$StartedAtUtc, [string]$Marker)
+
+    if ([string]::IsNullOrWhiteSpace($env:USERPROFILE)) { return "" }
+    $brainRoot = Join-Path $env:USERPROFILE ".gemini\antigravity-cli\brain"
+    if (-not (Test-Path -LiteralPath $brainRoot)) { return "" }
+
+    $threshold = $StartedAtUtc.ToUniversalTime().AddSeconds(-5)
+    $files = @(Get-ChildItem -LiteralPath $brainRoot -Recurse -Filter transcript.jsonl -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTimeUtc -ge $threshold } |
+        Sort-Object LastWriteTimeUtc -Descending)
+
+    foreach ($file in $files) {
+        $hasMarker = $false
+        $lastModelContent = ""
+        foreach ($line in (Get-Content -LiteralPath $file.FullName -Encoding UTF8 -ErrorAction SilentlyContinue)) {
+            if ([string]::IsNullOrWhiteSpace($line)) { continue }
+            try {
+                $entry = $line | ConvertFrom-Json -ErrorAction Stop
+            } catch {
+                continue
+            }
+
+            $content = [string]$entry.content
+            if ($entry.source -eq "USER_EXPLICIT" -and $content.Contains($Marker)) {
+                $hasMarker = $true
+            }
+            if ($entry.source -eq "MODEL" -and -not [string]::IsNullOrWhiteSpace($content)) {
+                $lastModelContent = $content
+            }
+        }
+
+        if ($hasMarker -and -not [string]::IsNullOrWhiteSpace($lastModelContent)) {
+            return $lastModelContent.Trim()
+        }
+    }
+
+    return ""
+}
+
 function Add-Prop {
     param([object]$Object, [string]$Name, [object]$Value)
     if ($null -eq $Object.PSObject.Properties[$Name]) {
@@ -124,6 +206,107 @@ function Add-Prop {
     } else {
         $Object.$Name = $Value
     }
+}
+
+function New-TranslationPrompt {
+    param([object[]]$Batch)
+
+    $batchJson = $Batch | ConvertTo-Json -Depth 20
+    return @"
+You are a Korean academic translation engine.
+
+Translate the following JSON items from English to Korean.
+You are not a project assistant. Do not inspect files, logs, directories, or prior chunks.
+Use only the JSON under "Input items".
+Return only one valid JSON object with this exact shape:
+{
+  "translations": [
+    {"id": "same id from input", "ko": "Korean translation"}
+  ]
+}
+
+Rules:
+- Keep every id exactly unchanged.
+- Return exactly one translation for every input item. The output id set must exactly match the input id set.
+- Translate only natural-language prose.
+- Translate only the supplied source text. Do not add, infer, complete, summarize, or supplement content.
+- Do not create new equations, symbols, variables, numbers, citations, or sentences that are not present in the source item.
+- If the source item ends with a colon (:), the Korean translation must also end with a colon and must not append the expected equation or explanation after it.
+- If an equation was removed from the source item, do not reconstruct it from context.
+- Preserve citations like [1] and (Smith et al., 2024).
+- Preserve labels such as Figure 1, Table 2, Eq. (3).
+- Preserve LaTeX, variables, model names, dataset names, algorithm names, and all-caps method names.
+- Text inside `$...`$ is an inline equation. Do not translate, edit, move, or reorder it; preserve the surrounding `$ delimiters exactly.
+- Use clear Korean academic prose.
+- If there is one input item, return exactly one translation.
+- The response must start with { and end with }. No Markdown, no explanations.
+
+Input items:
+$batchJson
+"@
+}
+
+function Invoke-CheckedTranslationBatch {
+    param(
+        [object[]]$Batch,
+        [string]$PromptPath,
+        [string]$ErrorPath
+    )
+
+    $prompt = New-TranslationPrompt -Batch $Batch
+    $candidateChunk = Invoke-GeminiJsonPrompt -PromptText $prompt -PromptPath $PromptPath -ErrorPath $ErrorPath
+    if (-not (Test-ChunkMatchesBatch -Chunk $candidateChunk -Batch $Batch)) {
+        $expectedIds = @($Batch | ForEach-Object { [string]$_.id }) -join ", "
+        $actualIds = @($candidateChunk.translations | ForEach-Object { [string]$_.id }) -join ", "
+        throw "Translation response id mismatch. Expected: [$expectedIds]. Got: [$actualIds]."
+    }
+    return $candidateChunk
+}
+
+function Invoke-SubBatchFallback {
+    param(
+        [object[]]$Batch,
+        [int]$BatchIndex,
+        [string]$PromptPath,
+        [string]$ErrorPath
+    )
+
+    $promptDir = Split-Path -Parent $PromptPath
+    $errorDir = Split-Path -Parent $ErrorPath
+    $merged = New-Object System.Collections.Generic.List[object]
+    $subBatchSize = if ($Batch.Count -le 2) { 1 } else { 2 }
+    $subIndex = 0
+
+    for ($offset = 0; $offset -lt $Batch.Count; $offset += $subBatchSize) {
+        $subIndex += 1
+        $end = [Math]::Min($offset + $subBatchSize - 1, $Batch.Count - 1)
+        $subBatch = @($Batch[$offset..$end])
+        $subPromptPath = Join-Path $promptDir ("prompt_{0:D4}_fallback_{1:D2}.txt" -f $BatchIndex, $subIndex)
+        $subErrorPath = Join-Path $errorDir ("error_{0:D4}_fallback_{1:D2}.log" -f $BatchIndex, $subIndex)
+
+        try {
+            $subChunk = Invoke-CheckedTranslationBatch -Batch $subBatch -PromptPath $subPromptPath -ErrorPath $subErrorPath
+        } catch {
+            if ($subBatch.Count -eq 1) { throw }
+            Write-Log "WARN Batch $BatchIndex fallback sub-batch $subIndex failed; splitting to single items"
+            foreach ($single in $subBatch) {
+                $subIndex += 1
+                $singlePromptPath = Join-Path $promptDir ("prompt_{0:D4}_fallback_{1:D2}.txt" -f $BatchIndex, $subIndex)
+                $singleErrorPath = Join-Path $errorDir ("error_{0:D4}_fallback_{1:D2}.log" -f $BatchIndex, $subIndex)
+                $singleChunk = Invoke-CheckedTranslationBatch -Batch @($single) -PromptPath $singlePromptPath -ErrorPath $singleErrorPath
+                foreach ($entry in @($singleChunk.translations)) {
+                    $merged.Add($entry)
+                }
+            }
+            continue
+        }
+
+        foreach ($entry in @($subChunk.translations)) {
+            $merged.Add($entry)
+        }
+    }
+
+    return [pscustomobject]@{ translations = $merged.ToArray() }
 }
 
 function Invoke-GeminiJsonPrompt {
@@ -143,45 +326,83 @@ function Invoke-GeminiJsonPrompt {
     $workDir = Join-Path $script:GeminiWorkRoot ([guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force -Path $workDir | Out-Null
 
-    $geminiArgs = @($script:GeminiPrefixArgs) + @("--output-format=json")
-    if (-not [string]::IsNullOrWhiteSpace($script:GeminiModel)) {
-        $geminiArgs += @("--model", $script:GeminiModel)
-    }
-    $geminiArgs += @("--prompt", "Follow the instructions provided on stdin. Return only the requested JSON object.")
-
-    $raw = ""
-    $exitCode = $null
-
-    $job = Start-Job -ScriptBlock {
-        param([string]$Executable, [object[]]$Arguments, [string]$WorkingDirectory, [string]$Prompt)
-
-        Set-Location -LiteralPath $WorkingDirectory
-        $ErrorActionPreference = "Continue"
-        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-        $OutputEncoding = [System.Text.Encoding]::UTF8
-        $output = $Prompt | & $Executable @Arguments 2>&1 | Out-String
-        [pscustomobject]@{
-            ExitCode = $LASTEXITCODE
-            Output = $output
+    $startedAtUtc = [DateTime]::UtcNow
+    $stdinText = $PromptText
+    if ($script:UseAntigravity) {
+        $agyPromptPath = Join-Path $workDir "prompt.txt"
+        [System.IO.File]::WriteAllText($agyPromptPath, $PromptText, [System.Text.UTF8Encoding]::new($false))
+        $script:AgyPromptMarker = "Read prompt.txt in the current directory"
+        $geminiArgs = @($script:GeminiPrefixArgs)
+        if (-not [string]::IsNullOrWhiteSpace($script:GeminiModel)) {
+            $geminiArgs += @("--model", $script:GeminiModel)
         }
-    } -ArgumentList $script:GeminiExecutable, $geminiArgs, $workDir, $PromptText
-
-    $finished = Wait-Job -Job $job -Timeout $script:GeminiTimeoutSeconds
-    if (-not $finished) {
-        Stop-Job -Job $job -ErrorAction SilentlyContinue
-        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
-        $children = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'gemini\.js' -and $_.CommandLine -match '--output-format=json' })
-        foreach ($child in $children) {
-            Stop-ProcessTree -ProcessId ([int]$child.ProcessId)
+        $geminiArgs += @(
+            "-p",
+            "$script:AgyPromptMarker and follow it exactly. Return only the requested JSON object. Do not inspect any files except prompt.txt.",
+            "--print-timeout",
+            "$($script:GeminiTimeoutSeconds)s"
+        )
+        $stdinText = ""
+    } else {
+        $geminiArgs = @($script:GeminiPrefixArgs) + @("--output-format=json")
+        if (-not [string]::IsNullOrWhiteSpace($script:GeminiModel)) {
+            $geminiArgs += @("--model", $script:GeminiModel)
         }
-        [System.IO.File]::WriteAllText($ErrorPath, "TIMEOUT_SECONDS=$script:GeminiTimeoutSeconds`nPROMPT_FILE=$promptFull`n", [System.Text.UTF8Encoding]::new($false))
-        throw "Gemini timed out after $script:GeminiTimeoutSeconds seconds. See $ErrorPath"
+        $geminiArgs += @("--prompt", "Follow the instructions provided on stdin. Return only the requested JSON object.")
     }
 
-    $result = Receive-Job -Job $job
-    Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
-    $exitCode = [int]$result.ExitCode
-    $raw = [string]$result.Output
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo.FileName = $script:GeminiExecutable
+    $process.StartInfo.Arguments = Join-ProcessArguments -Arguments $geminiArgs
+    $process.StartInfo.WorkingDirectory = $workDir
+    $process.StartInfo.UseShellExecute = $false
+    $process.StartInfo.RedirectStandardInput = $true
+    $process.StartInfo.RedirectStandardOutput = $true
+    $process.StartInfo.RedirectStandardError = $true
+    $process.StartInfo.CreateNoWindow = $true
+    try {
+        $process.StartInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $process.StartInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    } catch {
+        # Windows PowerShell on older .NET versions may not expose these properties.
+    }
+
+    try {
+        [void]$process.Start()
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        if (-not [string]::IsNullOrEmpty($stdinText)) {
+            $process.StandardInput.Write($stdinText)
+        }
+        $process.StandardInput.Close()
+
+        $timeoutMs = [Math]::Max(1, $script:GeminiTimeoutSeconds) * 1000
+        if (-not $process.WaitForExit($timeoutMs)) {
+            $pidForError = $process.Id
+            Stop-ProcessTree -ProcessId $pidForError
+            [System.IO.File]::WriteAllText(
+                $ErrorPath,
+                "TIMEOUT_SECONDS=$script:GeminiTimeoutSeconds`nPROMPT_FILE=$promptFull`nPROCESS_ID=$pidForError`n",
+                [System.Text.UTF8Encoding]::new($false)
+            )
+            throw "Gemini timed out after $script:GeminiTimeoutSeconds seconds. See $ErrorPath"
+        }
+
+        $stdout = $stdoutTask.Result
+        $stderr = $stderrTask.Result
+        $exitCode = [int]$process.ExitCode
+        $raw = (($stderr, $stdout) -join "`n").Trim()
+        if ($script:UseAntigravity) {
+            $agyResponse = Get-AntigravityTranscriptResponse -StartedAtUtc $startedAtUtc -Marker $script:AgyPromptMarker
+            if (-not [string]::IsNullOrWhiteSpace($agyResponse)) {
+                $raw = $agyResponse
+            }
+        }
+    } finally {
+        if ($process) {
+            $process.Dispose()
+        }
+    }
 
     if ($exitCode -ne 0) {
         [System.IO.File]::WriteAllText($ErrorPath, "LASTEXITCODE=$exitCode`n`nOUTPUT:`n$raw", [System.Text.UTF8Encoding]::new($false))
@@ -263,11 +484,12 @@ if ([string]::IsNullOrWhiteSpace($GeminiCommand)) {
 
 $cmd = Get-Command $GeminiCommand -ErrorAction SilentlyContinue
 if (-not $cmd) {
-    throw "Gemini CLI command not found: $GeminiCommand"
+    throw "Translation CLI command not found: $GeminiCommand"
 }
+$script:UseAntigravity = Test-AntigravityCommand -CommandText $GeminiCommand -ResolvedPath $cmd.Source
 $script:GeminiExecutable = $cmd.Source
 $script:GeminiPrefixArgs = @()
-if ([System.IO.Path]::GetExtension($script:GeminiExecutable) -ieq ".ps1") {
+if ((-not $script:UseAntigravity) -and [System.IO.Path]::GetExtension($script:GeminiExecutable) -ieq ".ps1") {
     $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
     $geminiJs = Join-Path (Split-Path -Parent $script:GeminiExecutable) "node_modules\@google\gemini-cli\bundle\gemini.js"
     if ($nodeCmd -and (Test-Path -LiteralPath $geminiJs)) {
@@ -299,6 +521,11 @@ Write-Log "START chunked IR translation"
 Write-Log "IR $IrPath"
 Write-Log "Chunks dir: $ChunksDir"
 Write-Log "Gemini work dir: $script:GeminiWorkRoot"
+if ($script:UseAntigravity) {
+    Write-Log "Translation CLI: Antigravity"
+} else {
+    Write-Log "Translation CLI: Gemini"
+}
 if (-not [string]::IsNullOrWhiteSpace($script:GeminiModel)) {
     Write-Log "Gemini model: $script:GeminiModel"
 } else {
@@ -362,45 +589,22 @@ for ($offset = 0; $offset -lt $items.Count; $offset += $BatchSize) {
 
     if ($shouldTranslate) {
         Write-Log "Translating batch $batchIndex ($($batch.Count) items)"
-        $batchJson = $batch | ConvertTo-Json -Depth 20
-        $prompt = @"
-You are a Korean academic translation engine.
-
-Translate the following JSON items from English to Korean.
-You are not a project assistant. Do not inspect files, logs, directories, or prior chunks.
-Use only the JSON under "Input items".
-Return only one valid JSON object with this exact shape:
-{
-  "translations": [
-    {"id": "same id from input", "ko": "Korean translation"}
-  ]
-}
-
-Rules:
-- Keep every id exactly unchanged.
-- Translate only natural-language prose.
-- Translate only the supplied source text. Do not add, infer, complete, summarize, or supplement content.
-- Do not create new equations, symbols, variables, numbers, citations, or sentences that are not present in the source item.
-- If the source item ends with a colon (:), the Korean translation must also end with a colon and must not append the expected equation or explanation after it.
-- If an equation was removed from the source item, do not reconstruct it from context.
-- Preserve citations like [1] and (Smith et al., 2024).
-- Preserve labels such as Figure 1, Table 2, Eq. (3).
-- Preserve LaTeX, variables, model names, dataset names, algorithm names, and all-caps method names.
-- Text inside $...$ is an inline equation. Do not translate, edit, move, or reorder it; preserve the surrounding $ delimiters exactly.
-- Use clear Korean academic prose.
-- If there is one input item, return exactly one translation.
-- The response must start with { and end with }. No Markdown, no explanations.
-
-Input items:
-$batchJson
-"@
         $chunk = $null
         for ($attempt = 1; $attempt -le ($MaxRetries + 1); $attempt += 1) {
             try {
-                $chunk = Invoke-GeminiJsonPrompt -PromptText $prompt -PromptPath $promptPath -ErrorPath $errorPath
+                $chunk = Invoke-CheckedTranslationBatch -Batch $batch -PromptPath $promptPath -ErrorPath $errorPath
                 break
             } catch {
                 $message = $_.Exception.Message
+                if ($script:UseAntigravity -and $batch.Count -gt 1) {
+                    try {
+                        Write-Log "WARN Batch $batchIndex failed as size $($batch.Count); using smaller fallback sub-batches"
+                        $chunk = Invoke-SubBatchFallback -Batch $batch -BatchIndex $batchIndex -PromptPath $promptPath -ErrorPath $errorPath
+                        break
+                    } catch {
+                        $message = "Fallback failed: $($_.Exception.Message)"
+                    }
+                }
                 [System.IO.File]::AppendAllText($errorPath, "`n`nATTEMPT=$attempt`nERROR:`n$($_ | Out-String)", [System.Text.UTF8Encoding]::new($false))
                 if ($attempt -gt $MaxRetries) {
                     Write-Log "ERROR Batch $batchIndex failed after $attempt attempts: $message"

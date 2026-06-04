@@ -45,7 +45,7 @@ $wtArgs = @(
     ";",
     "move-focus", "left",
     ";",
-    "split-pane", "-d", $projectPath, "-H", "--title", "Gemini Translator", $psExe, "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\tools\Watch-Log.ps1", "-LogPath", ".\logs\translator_live.log", "-Title", "Gemini Translator",
+    "split-pane", "-d", $projectPath, "-H", "--title", "Antigravity Translator", $psExe, "-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ".\tools\Watch-Log.ps1", "-LogPath", ".\logs\translator_live.log", "-Title", "Antigravity Translator",
     ";",
     "move-focus", "right",
     ";",

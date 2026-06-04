@@ -20,7 +20,7 @@ validator
   - 추출 품질과 게시 품질 검사
   - FAIL이 있으면 게시 차단
 
-Gemini CLI
+Antigravity/Gemini CLI
   - 영어 텍스트만 한국어로 번역
   - 수식, 그림, 표, 인용, id, 파일 경로는 보존
 
@@ -40,7 +40,7 @@ Notion 게시기
 - 참고문헌과 인용을 재작성함
 - 긴 논문에서 토큰 사용량이 급증함
 
-그래서 이 프로젝트는 PDF 구조 추출을 코드로 먼저 수행합니다. LLM은 추출된 텍스트 조각을 번역하는 데만 사용합니다.
+그래서 이 프로젝트는 PDF 구조 추출을 코드로 먼저 수행합니다. LLM은 추출된 텍스트 조각을 번역하는 데만 사용합니다. 현재 권장 번역 CLI는 Antigravity CLI이며, 기존 스크립트 호환을 위해 환경 변수 이름은 `GEMINI_COMMAND`를 그대로 사용합니다.
 
 ## 3. IR JSON 계약
 
@@ -147,9 +147,9 @@ tools/extract_pdf_layout_ir.py
 - 너무 짧은 문단이 과도하게 많은지
 - Notion inline equation이 안전한지
 
-여기서 실패하면 번역을 시작하지 않습니다. Gemini quota를 아끼기 위한 설계입니다.
+여기서 실패하면 번역을 시작하지 않습니다. Antigravity/Gemini quota를 아끼기 위한 설계입니다.
 
-## 6. Gemini 번역 단계
+## 6. Antigravity/Gemini 번역 단계
 
 파일:
 
@@ -160,8 +160,8 @@ tools/Invoke-GeminiTranslateIrChunks.ps1
 동작:
 
 1. IR에서 번역 가능한 항목만 수집합니다.
-2. batch 단위로 Gemini CLI에 보냅니다.
-3. Gemini는 JSON만 반환해야 합니다.
+2. batch 단위로 `.env`의 `GEMINI_COMMAND`에 지정된 CLI에 보냅니다.
+3. Antigravity/Gemini는 JSON만 반환해야 합니다.
 4. batch 결과를 `translation_0001.json`처럼 저장합니다.
 5. 모든 batch가 끝나면 `translated.json`을 생성합니다.
 
@@ -196,7 +196,7 @@ output_adhoc/paper/translation_chunks_b5/
   translation_0002.json
 ```
 
-중간에 Gemini 오류가 나면 같은 명령을 다시 실행하면 됩니다. 이미 성공한 batch는 재사용됩니다.
+중간에 Antigravity/Gemini 오류가 나면 같은 명령을 다시 실행하면 됩니다. 이미 성공한 batch는 재사용됩니다.
 
 BatchSize가 바뀌면 chunk 구성이 달라지므로 다른 캐시 폴더를 사용합니다.
 
@@ -230,7 +230,7 @@ result_dry.json
 
 대표 실패 원인:
 
-- Gemini가 원문에 없던 수식을 만들어 붙임
+- Antigravity/Gemini가 원문에 없던 수식을 만들어 붙임
 - 깨진 문자 또는 private glyph가 남음
 - 이미지 경로가 깨짐
 - Notion equation으로 만들 수 없는 수식 조각이 남음
@@ -282,4 +282,3 @@ tests/papers/*/source.pdf
 이 파일들은 개인 토큰, 개인 PDF, 실행 로그, 재생성 가능한 결과물이기 때문입니다.
 
 GitHub에는 코드, 문서, 테스트 harness, 예시 설정 파일만 올립니다.
-

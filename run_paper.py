@@ -1,11 +1,11 @@
 """One-shot pipeline for an arbitrary paper PDF.
 
-    extract (Docling) -> [gate] -> translate (Gemini) -> dry-run -> [GATE] -> publish
+    extract (Docling) -> [gate] -> translate (Antigravity/Gemini) -> dry-run -> [GATE] -> publish
 
 The validator GATE is structural, not advisory: this script never live-publishes
 unless --publish is passed AND the validator has zero FAIL findings. Default run
 stops after the dry-run gate and prints the verdict, so a human (or Claude) can
-review before anything touches Notion.
+review before live publishing to Notion.
 
 Run with the project venv:
     .venv\\Scripts\\python.exe run_paper.py "C:\\path\\to\\paper.pdf"
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +28,23 @@ from collections import Counter
 
 from validator.validator import validate, FAIL, WARN  # noqa: E402
 
+LIVE_LOG_DIR = ROOT / "logs"
+PDF_LOG = LIVE_LOG_DIR / "gemini_live.log"
+TRANSLATOR_LOG = LIVE_LOG_DIR / "translator_live.log"
+NOTION_LOG = LIVE_LOG_DIR / "notion_live.log"
+
+
+def append_log(path: Path, message: str, *, reset: bool = False) -> None:
+    from datetime import datetime
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if reset:
+        path.write_text("", encoding="utf-8")
+    if message:
+        line = f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {message}\n"
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
+
 
 def raw_pdf_text(pdf: Path) -> str:
     import fitz
@@ -37,10 +55,21 @@ def raw_pdf_text(pdf: Path) -> str:
         doc.close()
 
 
-def run(cmd: list[str], stage: str) -> None:
+def run(cmd: list[str], stage: str, live_log: Path | None = None) -> None:
     print(f"  $ {stage}")
+    if live_log:
+        append_log(live_log, f"START {stage}")
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     r = subprocess.run(cmd, cwd=ROOT, text=True, encoding="utf-8", errors="replace",
-                       capture_output=True)
+                       capture_output=True, env=env)
+    if live_log:
+        if r.stdout.strip():
+            append_log(live_log, r.stdout.strip())
+        if r.stderr.strip():
+            append_log(live_log, r.stderr.strip())
+        append_log(live_log, f"END {stage} exit={r.returncode}")
     if r.returncode != 0:
         print(r.stdout[-1500:]); print(r.stderr[-1500:])
         raise SystemExit(f"[{stage}] failed (exit {r.returncode})")
@@ -77,9 +106,13 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     ir_path = out / "ir.json"
     raw = raw_pdf_text(pdf)
+    for log in (PDF_LOG, TRANSLATOR_LOG, NOTION_LOG):
+        append_log(log, "", reset=True)
 
     # 1) EXTRACT
     print(f"[1/5] extract ({args.backend})")
+    append_log(PDF_LOG, f"START extract ({args.backend})")
+    append_log(PDF_LOG, f"PDF {pdf}")
     if args.backend == "docling":
         from extractor_backends.docling_backend import extract
         ir = extract(str(pdf), str(out))
@@ -87,33 +120,40 @@ def main() -> int:
         from tools.extract_pdf_layout_ir import build_ir
         ir = build_ir(pdf, out / "assets")
     ir_path.write_text(json.dumps(ir, ensure_ascii=False, indent=2), encoding="utf-8")
+    section_count = len(ir.get("sections", []))
+    block_count = sum(len(s.get("blocks", [])) for s in ir.get("sections", []))
+    append_log(PDF_LOG, f"SUCCESS wrote {ir_path}")
+    append_log(PDF_LOG, f"sections={section_count} blocks={block_count}")
 
     # 2) PRE-TRANSLATION GATE (extraction quality, on English IR) — fail fast, save quota
     print("[2/5] extraction-quality gate (English)")
     en_blocks = out / "blocks_en.json"
     run([sys.executable, str(ROOT / "tools" / "publish_notion_layout.py"),
          "--translated-json", str(ir_path), "--blocks-output", str(en_blocks),
-         "--result-output", str(out / "result_en.json"), "--dry-run"], "dry-run(en)")
+         "--result-output", str(out / "result_en.json"), "--dry-run"], "dry-run(en)", NOTION_LOG)
     if not gate("extraction", en_blocks, ir, raw):
         print("\n>>> STOP: extraction failed the gate. Not translating/publishing.")
         print("    (bad extraction — try a cleaner source PDF, or inspect the findings above.)")
         return 1
 
     # 3) TRANSLATE
-    print("[3/5] translate (Gemini, BatchSize %d)" % args.batch_size)
+    print("[3/5] translate (Antigravity/Gemini, BatchSize %d)" % args.batch_size)
     translated = out / "translated.json"
+    chunks_dir = out / f"translation_chunks_b{args.batch_size}"
     run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
          str(ROOT / "tools" / "Invoke-GeminiTranslateIrChunks.ps1"),
          "-IrPath", str(ir_path), "-OutputPath", str(translated),
+         "-ChunksDir", str(chunks_dir),
          "-BatchSize", str(args.batch_size), "-Model", args.model,
-         "-LogPath", str(out / "translate.log")], "translate")
+         "-LogPath", str(out / "translate.log"),
+         "-MirrorLogPath", str(TRANSLATOR_LOG)], "translate")
 
     # 4) DRY-RUN + PUBLISH GATE (on translated blocks)
     print("[4/5] publish dry-run + GATE")
     blocks = out / "blocks.json"
     run([sys.executable, str(ROOT / "tools" / "publish_notion_layout.py"),
          "--translated-json", str(translated), "--blocks-output", str(blocks),
-         "--result-output", str(out / "result_dry.json"), "--dry-run"], "dry-run")
+         "--result-output", str(out / "result_dry.json"), "--dry-run"], "dry-run", NOTION_LOG)
     if not gate("publish", blocks, ir, raw):
         print("\n>>> STOP: dry-run failed the gate. NOT publishing to Notion.")
         return 1
@@ -132,7 +172,7 @@ def main() -> int:
         cmd += ["--page-id", args.page_id]
         if args.replace:
             cmd += ["--replace"]
-    run(cmd, "publish-live")
+    run(cmd, "publish-live", NOTION_LOG)
     res = json.loads((out / "result_live.json").read_text(encoding="utf-8"))
     print(f"\n>>> PUBLISHED: {res.get('url')}")
     return 0
