@@ -5,7 +5,7 @@
 이 프로젝트의 핵심 원칙은 간단합니다.
 
 - PDF 원문 추출은 LLM에게 맡기지 않고, Docling/PyMuPDF 기반 코드 추출기로 처리합니다.
-- 번역은 Gemini CLI가 담당합니다.
+- 번역은 `.env`의 `GEMINI_COMMAND`에 지정된 CLI가 담당합니다. 기본 권장은 Antigravity CLI(`agy.exe`)입니다.
 - Claude Code 또는 Codex는 긴 논문을 직접 번역하지 않고, 실행 순서 관리와 결과 검수만 맡습니다.
 - Notion에 실제 게시하기 전 validator가 깨진 수식, 깨진 문자, 누락 이미지, 문단 파편화 등을 검사합니다.
 
@@ -16,7 +16,7 @@ PDF
   -> Docling/PyMuPDF 추출기
   -> IR JSON
   -> validator 1차 검사
-  -> Gemini CLI 배치 번역
+  -> Antigravity/Gemini 배치 번역
   -> 번역된 IR JSON
   -> Notion 블록 dry-run
   -> validator 2차 검사
@@ -30,17 +30,17 @@ Windows PowerShell 기준으로 사용합니다.
 1. Python 3.10 이상
 2. Git
 3. Windows Terminal
-4. Gemini CLI
+4. Antigravity CLI
 5. Claude Code CLI 또는 Codex CLI
 6. Notion 계정과 Notion integration
 
-Gemini CLI는 먼저 로그인되어 있어야 합니다.
+Antigravity CLI는 먼저 로그인되어 있어야 합니다.
 
 ```powershell
-gemini
+agy
 ```
 
-처음 실행하면 브라우저 로그인 또는 `/auth` 안내가 나옵니다.
+처음 실행하면 브라우저 로그인 또는 권한 안내가 나옵니다.
 
 ## 설치
 
@@ -67,7 +67,7 @@ notepad .env
 ```text
 NOTION_API_KEY=ntn_xxx
 NOTION_PARENT_PAGE_ID=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-GEMINI_COMMAND=gemini
+GEMINI_COMMAND=C:\Users\<사용자명>\AppData\Local\agy\bin\agy.exe
 ORCHESTRATOR_COMMAND=
 NOTION_VERSION=2026-03-11
 ```
@@ -92,7 +92,7 @@ NOTION_VERSION=2026-03-11
 .\tools\Test-PaperAgent.ps1
 ```
 
-`NOTION_API_KEY`, `NOTION_PARENT_PAGE_ID`, Gemini CLI, 실행 파일들이 `OK`로 나와야 합니다.
+`NOTION_API_KEY`, `NOTION_PARENT_PAGE_ID`, 번역 CLI, 실행 파일들이 `OK`로 나와야 합니다.
 
 ## 가장 쉬운 실행 방식
 
@@ -107,7 +107,7 @@ NOTION_VERSION=2026-03-11
 ```text
 좌상단: Claude 또는 Codex 사령관 채팅
 우상단: PDF 추출 로그
-좌하단: Gemini 번역 로그
+좌하단: Antigravity 번역 로그
 우하단: Notion 게시 로그
 ```
 
@@ -152,10 +152,10 @@ PDF 경로는 원하는 위치의 실제 PDF 경로로 바꾸면 됩니다. `inp
 
 ```text
 ir.json             추출된 논문 구조
-translated.json     Gemini 번역이 붙은 논문 구조
+translated.json     한국어 번역이 붙은 논문 구조
 blocks_en.json      영어 dry-run Notion 블록
 blocks.json         한국어 dry-run Notion 블록
-translate.log       Gemini 번역 로그
+translate.log       번역 로그
 result_dry.json     dry-run 결과
 result_live.json    실제 게시 결과
 docling_assets/     그림, 표, 수식 이미지
@@ -165,9 +165,9 @@ docling_assets/     그림, 표, 수식 이미지
 
 ## 자주 나는 오류
 
-### Gemini 429 또는 capacity 오류
+### Antigravity/Gemini capacity 또는 quota 오류
 
-Gemini 서버 용량 또는 계정 한도 문제입니다. `translate.log`를 보고 나중에 같은 명령을 다시 실행하면 이미 완료된 batch는 캐시를 재사용합니다.
+번역 CLI 서버 용량 또는 계정 한도 문제입니다. `translate.log`를 보고 나중에 같은 명령을 다시 실행하면 이미 완료된 batch는 캐시를 재사용합니다.
 
 ### Notion 권한 오류
 

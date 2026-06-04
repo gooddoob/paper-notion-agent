@@ -8,7 +8,7 @@
 - PDF를 `input\paper.pdf`로 복사하지 않습니다.
 - Claude/Codex는 긴 논문 본문을 직접 읽고 번역하지 않습니다.
 - PDF 구조 추출은 코드 추출기가 담당합니다.
-- 번역은 Gemini CLI가 담당합니다.
+- 번역은 `.env`의 `GEMINI_COMMAND`에 설정된 번역 CLI가 담당합니다. 현재 권장값은 Antigravity CLI(`agy.exe`)입니다.
 - Notion 게시 전에는 반드시 validator를 통과해야 합니다.
 - validator가 FAIL을 반환하면 live publish를 하지 않습니다.
 - 광역 `Stop-Process -Name node,powershell,pwsh` 같은 명령은 사용하지 않습니다.
@@ -28,7 +28,7 @@ $pdf = "D:\download\paper.pdf"
 Docling 추출
   -> 영어 IR dry-run
   -> 추출 품질 validator
-  -> Gemini 배치 번역
+  -> Antigravity/Gemini 배치 번역
   -> 한국어 Notion 블록 dry-run
   -> 게시 전 validator
 ```
@@ -69,7 +69,7 @@ Docling 추출
 >>> STOP: extraction failed the gate.
 ```
 
-번역을 시작하지 않습니다. Gemini 토큰을 아끼기 위해 여기서 멈추는 것이 맞습니다.
+번역을 시작하지 않습니다. 번역 CLI 사용량을 아끼기 위해 여기서 멈추는 것이 맞습니다.
 
 ### dry-run gate 실패
 
@@ -79,7 +79,7 @@ Docling 추출
 
 Notion에 게시하지 않습니다. 깨진 수식, 깨진 문자, 이미지 누락, 빈 인용 등이 원인일 수 있습니다.
 
-### Gemini 중간 실패
+### 번역 중간 실패
 
 같은 명령을 다시 실행합니다. 번역기는 batch별 캐시를 사용하므로 이미 완료된 batch는 재사용됩니다.
 
@@ -97,7 +97,7 @@ output_adhoc\<논문명>\       run_paper.py 산출물
 ```text
 좌상단: Claude/Codex 사령관
 우상단: PDF 추출 로그
-좌하단: Gemini 번역 로그
+좌하단: Antigravity/Gemini 번역 로그
 우하단: Notion 게시 로그
 ```
 

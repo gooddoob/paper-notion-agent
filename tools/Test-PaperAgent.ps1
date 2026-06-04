@@ -54,7 +54,7 @@ foreach ($path in $required) {
 
 $geminiCommand = if ($env:GEMINI_COMMAND) { $env:GEMINI_COMMAND } else { "gemini" }
 $gemini = Get-Command $geminiCommand -ErrorAction SilentlyContinue
-Status "Gemini CLI" ($null -ne $gemini) $geminiCommand
+Status "Translation CLI" ($null -ne $gemini) $geminiCommand
 
 $orchestratorCommand = if ($env:ORCHESTRATOR_COMMAND) { $env:ORCHESTRATOR_COMMAND } else { "claude" }
 $orchestrator = Get-Command $orchestratorCommand -ErrorAction SilentlyContinue

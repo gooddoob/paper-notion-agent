@@ -22,15 +22,15 @@ notepad .env
 ```text
 NOTION_API_KEY=ntn_xxx
 NOTION_PARENT_PAGE_ID=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-GEMINI_COMMAND=gemini
+GEMINI_COMMAND=C:\Users\<사용자명>\AppData\Local\agy\bin\agy.exe
 ```
 
 `NOTION_API_KEY`는 절대 GitHub에 올리면 안 됩니다.
 
-## Gemini CLI 확인
+## Antigravity CLI 확인
 
 ```powershell
-gemini
+agy
 ```
 
 로그인이 되어 있어야 합니다. CLI가 대화형 화면으로 정상 진입하면 준비된 상태입니다.
@@ -70,7 +70,7 @@ Notion integration을 만들고, 결과를 넣을 부모 페이지에 연결해�
 ```text
 좌상단: Claude/Codex 사령관
 우상단: PDF 추출 로그
-좌하단: Gemini 번역 로그
+좌하단: Antigravity 번역 로그
 우하단: Notion 게시 로그
 ```
 
@@ -86,7 +86,7 @@ Notion integration을 만들고, 결과를 넣을 부모 페이지에 연결해�
 .\.venv\Scripts\python.exe -c "from extractor_backends.docling_backend import extract; import json; ir=extract('D:\download\paper.pdf','output_adhoc\paper'); open('output_adhoc\paper\ir.json','w',encoding='utf-8').write(json.dumps(ir,ensure_ascii=False,indent=2))"
 ```
 
-2. Gemini 번역
+2. Antigravity/Gemini 번역
 
 ```powershell
 .\tools\Invoke-GeminiTranslateIrChunks.ps1 -IrPath .\output_adhoc\paper\ir.json -OutputPath .\output_adhoc\paper\translated.json -BatchSize 5 -Model "" -LogPath .\output_adhoc\paper\translate.log
@@ -101,6 +101,6 @@ Notion integration을 만들고, 결과를 넣을 부모 페이지에 연결해�
 ## 문제 해결 기본 원칙
 
 - validator FAIL이 있으면 live publish를 하지 않습니다.
-- Gemini quota 또는 capacity 오류는 잠시 기다렸다가 같은 명령을 다시 실행합니다.
+- 번역 CLI quota 또는 capacity 오류는 잠시 기다렸다가 같은 명령을 다시 실행합니다.
 - Notion 권한 오류는 부모 페이지에 integration이 연결되어 있는지 먼저 확인합니다.
 - PDF 추출 품질이 나쁘면 다른 PDF 원본을 사용하거나 backend를 바꿔 봅니다.

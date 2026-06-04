@@ -19,6 +19,8 @@ Write-Host "Starting orchestrator: $cmd" -ForegroundColor Cyan
 $cmdName = [System.IO.Path]::GetFileNameWithoutExtension($cmd)
 if ($cmdName -eq "claude") {
     & $cmd --permission-mode auto
+} elseif ($cmdName -eq "codex") {
+    & $cmd --model gpt-5.5 --sandbox danger-full-access --ask-for-approval never
 } else {
     & $cmd
 }
