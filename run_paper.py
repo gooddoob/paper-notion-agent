@@ -75,9 +75,9 @@ def run(cmd: list[str], stage: str, live_log: Path | None = None) -> None:
         raise SystemExit(f"[{stage}] failed (exit {r.returncode})")
 
 
-def gate(label: str, blocks_path: Path, ir: dict, raw: str) -> bool:
+def gate(label: str, blocks_path: Path, ir: dict, raw: str, profile: str = "paper") -> bool:
     blocks = json.loads(blocks_path.read_text(encoding="utf-8"))
-    findings = validate(blocks, ir=ir, raw_pdf_text=raw)
+    findings = validate(blocks, ir=ir, raw_pdf_text=raw, profile=profile)
     fails = [f for f in findings if f.level == FAIL]
     warns = [f for f in findings if f.level == WARN]
     print(f"  validator [{label}]: FAIL={dict(Counter(f.code for f in fails)) or 0}  "
@@ -92,8 +92,12 @@ def main() -> int:
     ap.add_argument("pdf", help="path to the source PDF (any location)")
     ap.add_argument("--out", help="work dir (default: output_adhoc/<pdf stem>)")
     ap.add_argument("--backend", default="docling", choices=["docling", "pymupdf"])
+    ap.add_argument("--doc-type", default="paper", choices=["paper", "document", "slides"],
+                    help="document profile: paper (default), document (Word->PDF), slides (PPT->PDF)")
     ap.add_argument("--batch-size", type=int, default=5)
     ap.add_argument("--model", default="")
+    ap.add_argument("--target-language", default="Korean",
+                    help="translation target language (default: Korean)")
     ap.add_argument("--publish", action="store_true", help="LIVE publish (only if the gate passes). Off by default.")
     ap.add_argument("--page-id", help="existing Notion page id to replace")
     ap.add_argument("--replace", action="store_true", help="replace the --page-id page's content")
@@ -110,12 +114,12 @@ def main() -> int:
         append_log(log, "", reset=True)
 
     # 1) EXTRACT
-    print(f"[1/5] extract ({args.backend})")
+    print(f"[1/5] extract ({args.backend}, doc-type={args.doc_type})")
     append_log(PDF_LOG, f"START extract ({args.backend})")
     append_log(PDF_LOG, f"PDF {pdf}")
     if args.backend == "docling":
         from extractor_backends.docling_backend import extract
-        ir = extract(str(pdf), str(out))
+        ir = extract(str(pdf), str(out), args.doc_type)
     else:
         from tools.extract_pdf_layout_ir import build_ir
         ir = build_ir(pdf, out / "assets")
@@ -131,13 +135,13 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "publish_notion_layout.py"),
          "--translated-json", str(ir_path), "--blocks-output", str(en_blocks),
          "--result-output", str(out / "result_en.json"), "--dry-run"], "dry-run(en)", NOTION_LOG)
-    if not gate("extraction", en_blocks, ir, raw):
+    if not gate("extraction", en_blocks, ir, raw, args.doc_type):
         print("\n>>> STOP: extraction failed the gate. Not translating/publishing.")
         print("    (bad extraction — try a cleaner source PDF, or inspect the findings above.)")
         return 1
 
     # 3) TRANSLATE
-    print("[3/5] translate (Antigravity/Gemini, BatchSize %d)" % args.batch_size)
+    print("[3/5] translate to %s (Antigravity/Gemini, BatchSize %d)" % (args.target_language, args.batch_size))
     translated = out / "translated.json"
     chunks_dir = out / f"translation_chunks_b{args.batch_size}"
     run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
@@ -145,6 +149,7 @@ def main() -> int:
          "-IrPath", str(ir_path), "-OutputPath", str(translated),
          "-ChunksDir", str(chunks_dir),
          "-BatchSize", str(args.batch_size), "-Model", args.model,
+         "-TargetLanguage", args.target_language,
          "-LogPath", str(out / "translate.log"),
          "-MirrorLogPath", str(TRANSLATOR_LOG)], "translate")
 
@@ -154,7 +159,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "publish_notion_layout.py"),
          "--translated-json", str(translated), "--blocks-output", str(blocks),
          "--result-output", str(out / "result_dry.json"), "--dry-run"], "dry-run", NOTION_LOG)
-    if not gate("publish", blocks, ir, raw):
+    if not gate("publish", blocks, ir, raw, args.doc_type):
         print("\n>>> STOP: dry-run failed the gate. NOT publishing to Notion.")
         return 1
 
