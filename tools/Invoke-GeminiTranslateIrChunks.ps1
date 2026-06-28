@@ -4,12 +4,13 @@ param(
     [int]$BatchSize = 1,
     [string]$ChunksDir = "",
     [string]$GeminiCommand = "",
-    [string]$Model = "gemini-3-flash-preview",
+    [string]$Model = "",
     [string]$LogPath = ".\logs\translator_live.log",
     [string]$MirrorLogPath = "",
     [int]$MaxRetries = 6,
     [int]$RetryDelaySeconds = 60,
     [int]$GeminiTimeoutSeconds = 180,
+    [string]$TargetLanguage = "Korean",
     [switch]$Force
 )
 
@@ -212,16 +213,25 @@ function New-TranslationPrompt {
     param([object[]]$Batch)
 
     $batchJson = $Batch | ConvertTo-Json -Depth 20
-    return @"
-You are a Korean academic translation engine.
+    $lang = if ([string]::IsNullOrWhiteSpace($script:TargetLanguage)) { "Korean" } else { $script:TargetLanguage }
+    $contextBlock = ""
+    if (-not [string]::IsNullOrWhiteSpace($script:DocumentContext)) {
+        $contextBlock = @"
+Document context (reference only - this describes the whole document so you can choose the right domain sense and register. Do NOT translate, quote, or include this block in your output):
+$($script:DocumentContext)
 
-Translate the following JSON items from English to Korean.
+"@
+    }
+    return @"
+You are a $lang academic translation engine.
+
+Translate the following JSON items from English to $lang.
 You are not a project assistant. Do not inspect files, logs, directories, or prior chunks.
 Use only the JSON under "Input items".
 Return only one valid JSON object with this exact shape:
 {
   "translations": [
-    {"id": "same id from input", "ko": "Korean translation"}
+    {"id": "same id from input", "ko": "$lang translation"}
   ]
 }
 
@@ -231,16 +241,17 @@ Rules:
 - Translate only natural-language prose.
 - Translate only the supplied source text. Do not add, infer, complete, summarize, or supplement content.
 - Do not create new equations, symbols, variables, numbers, citations, or sentences that are not present in the source item.
-- If the source item ends with a colon (:), the Korean translation must also end with a colon and must not append the expected equation or explanation after it.
+- If the source item ends with a colon (:), the $lang translation must also end with a colon and must not append the expected equation or explanation after it.
 - If an equation was removed from the source item, do not reconstruct it from context.
 - Preserve citations like [1] and (Smith et al., 2024).
 - Preserve labels such as Figure 1, Table 2, Eq. (3).
 - Preserve LaTeX, variables, model names, dataset names, algorithm names, and all-caps method names.
 - Text inside `$...`$ is an inline equation. Do not translate, edit, move, or reorder it; preserve the surrounding `$ delimiters exactly.
-- Use clear Korean academic prose.
+- Use clear $lang academic prose.
 - If there is one input item, return exactly one translation.
 - The response must start with { and end with }. No Markdown, no explanations.
 
+$contextBlock
 Input items:
 $batchJson
 "@
@@ -329,16 +340,21 @@ function Invoke-GeminiJsonPrompt {
     $startedAtUtc = [DateTime]::UtcNow
     $stdinText = $PromptText
     if ($script:UseAntigravity) {
+        # Keep a prompt.txt copy for debugging/cache, but pass the prompt body
+        # directly via -p. Telling Antigravity to "read prompt.txt" made it treat
+        # the call as a file-search task and return non-JSON assistant chatter.
         $agyPromptPath = Join-Path $workDir "prompt.txt"
         [System.IO.File]::WriteAllText($agyPromptPath, $PromptText, [System.Text.UTF8Encoding]::new($false))
-        $script:AgyPromptMarker = "Read prompt.txt in the current directory"
+        # Static substring guaranteed to appear in every prompt body (any language),
+        # used only to locate this call's response in the Antigravity transcript.
+        $script:AgyPromptMarker = "academic translation engine"
         $geminiArgs = @($script:GeminiPrefixArgs)
         if (-not [string]::IsNullOrWhiteSpace($script:GeminiModel)) {
             $geminiArgs += @("--model", $script:GeminiModel)
         }
         $geminiArgs += @(
             "-p",
-            "$script:AgyPromptMarker and follow it exactly. Return only the requested JSON object. Do not inspect any files except prompt.txt.",
+            $PromptText,
             "--print-timeout",
             "$($script:GeminiTimeoutSeconds)s"
         )
@@ -479,7 +495,7 @@ if ($BatchSize -lt 1) {
 Import-DotEnv
 
 if ([string]::IsNullOrWhiteSpace($GeminiCommand)) {
-    $GeminiCommand = if ($env:GEMINI_COMMAND) { $env:GEMINI_COMMAND } else { "gemini" }
+    $GeminiCommand = if ($env:GEMINI_COMMAND) { $env:GEMINI_COMMAND } else { "agy" }
 }
 
 $cmd = Get-Command $GeminiCommand -ErrorAction SilentlyContinue
@@ -503,6 +519,8 @@ if ([string]::IsNullOrWhiteSpace($Model) -and $env:GEMINI_MODEL) {
 }
 $script:GeminiModel = $Model
 $script:GeminiTimeoutSeconds = $GeminiTimeoutSeconds
+if ([string]::IsNullOrWhiteSpace($TargetLanguage)) { $TargetLanguage = "Korean" }
+$script:TargetLanguage = $TargetLanguage
 
 if ([string]::IsNullOrWhiteSpace($ChunksDir)) {
     $ChunksDir = ".\output\translation_chunks_b$BatchSize"
@@ -564,6 +582,27 @@ foreach ($section in @($ir.sections)) {
 }
 
 Write-Log "Translatable items: $($items.Count)"
+
+# One-time, reference-only document-context briefing injected into every batch so
+# each stateless translation call knows the document's topic/domain/register.
+# No extra LLM call: title + abstract for papers; headings + first paragraphs
+# as a fallback for non-paper documents that have no abstract. Capped to 1500 chars.
+$briefParts = New-Object System.Collections.Generic.List[string]
+if ($ir.title_original) { $briefParts.Add([string]$ir.title_original) }
+$absText = @($ir.abstract | Where-Object { $_.text } | ForEach-Object { [string]$_.text }) -join " "
+if ($absText) {
+    $briefParts.Add($absText)
+} else {
+    $headings = @($items | Where-Object { $_.kind -eq "heading" } | ForEach-Object { [string]$_.text })
+    if ($headings.Count -gt 0) { $briefParts.Add(($headings -join "; ")) }
+    foreach ($fp in @($items | Where-Object { $_.kind -eq "paragraph" } | Select-Object -First 2)) {
+        $briefParts.Add([string]$fp.text)
+    }
+}
+$docContext = (($briefParts -join " ") -replace '\s+', ' ').Trim()
+if ($docContext.Length -gt 1500) { $docContext = $docContext.Substring(0, 1500) }
+$script:DocumentContext = $docContext
+Write-Log "Document-context briefing: $($script:DocumentContext.Length) chars"
 
 $translations = @{}
 $batchIndex = 0
