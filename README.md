@@ -214,13 +214,37 @@ PDF 경로는 원하는 위치의 실제 PDF 경로로 바꾸면 됩니다. `inp
 .\.venv\Scripts\python.exe run_paper.py "D:\download\paper.pdf" --publish --page-id <기존_페이지_ID> --replace
 ```
 
+## 다국어 번역
+
+기본 번역 언어는 한국어입니다. 다른 언어로 번역하려면 `--target-language`를 사용합니다.
+
+```powershell
+.\.venv\Scripts\python.exe run_paper.py "D:\download\paper.pdf" --target-language Japanese
+```
+
+번역 CLI(Antigravity)가 처리할 수 있는 언어면 대상 언어를 자유롭게 지정할 수 있습니다.
+
+## 논문이 아닌 PDF (Word / PowerPoint)
+
+논문 외 문서도 `--doc-type`으로 처리할 수 있습니다. 기본값은 `paper`입니다.
+
+```powershell
+# Word를 PDF로 저장한 문서
+.\.venv\Scripts\python.exe run_paper.py "D:\download\report.pdf" --doc-type document
+
+# PowerPoint를 PDF로 만든 슬라이드
+.\.venv\Scripts\python.exe run_paper.py "D:\download\slides.pdf" --doc-type slides
+```
+
+`paper`는 제목/초록/참고문헌 같은 논문 구조 추출과 "논문 형태" 품질 검사(문단 파편화·커버리지)를 적용합니다. `document`/`slides`는 그 논문 전용 검사를 끄고, 어떤 문서든 공통으로 필요한 안전성 검사(깨진 수식·문자·이미지 누락)만 적용합니다. 자세한 내용은 [비논문 PDF 처리](docs/NON_PAPER_HANDLING.md)를 참고하세요.
+
 ## 결과 파일
 
 기본 결과는 `output_adhoc\<PDF파일명>\` 아래에 생깁니다.
 
 ```text
 ir.json             추출된 논문 구조
-translated.json     한국어 번역이 붙은 논문 구조
+translated.json     대상 언어 번역이 붙은 문서 구조
 blocks_en.json      영어 dry-run Notion 블록
 blocks.json         한국어 dry-run Notion 블록
 translate.log       번역 로그
@@ -252,4 +276,5 @@ docling_assets/     그림, 표, 수식 이미지
 ## 더 자세한 문서
 
 - [상세 파이프라인 설명](docs/DETAILED_WORKFLOW.md)
+- [비논문 PDF 처리 (Word / PowerPoint)](docs/NON_PAPER_HANDLING.md)
 - [실행 지침](RUN_PROMPT.md)
