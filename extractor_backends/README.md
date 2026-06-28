@@ -26,9 +26,3 @@ PDF -> paper-ir-v2 JSON
 ### PyMuPDF fallback
 
 별도 adapter 파일은 두지 않고, `run_paper.py --backend pymupdf`가 기존 `tools/extract_pdf_layout_ir.py`의 `build_ir()`를 직접 호출합니다.
-
-### grobid_backend.py
-
-GROBID와 PyMuPDF를 결합하려던 실험 backend입니다.
-
-GROBID 서버가 필요하므로 기본 흐름에서는 사용하지 않습니다.

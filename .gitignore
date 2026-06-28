@@ -12,6 +12,9 @@
 /tests/papers/*/output/
 /tests/papers/*/output_*/
 
+# --- Local test inputs (personal PDFs, not for the public repo) ---
+/demo_inputs/
+
 # --- Python ---
 __pycache__/
 *.pyc
