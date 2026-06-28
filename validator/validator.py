@@ -171,10 +171,16 @@ def _norm_tokens(text):
     return _WORD_RE.findall(text or "")
 
 
-def check_fragmentation(texts) -> List[Finding]:
+def check_fragmentation(texts, profile="paper") -> List[Finding]:
     out = []
     if not texts:
         return [Finding(FAIL, "no_text", "no paragraph text at all")]
+    # The short-paragraph / sentence-per-block thresholds assume paper-style
+    # flowing prose. Slides and documents legitimately have short text, so apply
+    # them only for the paper profile. (The no_text check above stays universal
+    # so an empty document is never published, regardless of profile.)
+    if profile != "paper":
+        return out
     lengths = [len(t) for t in texts]
     avg = sum(lengths) / len(lengths)
     short = sum(1 for L in lengths if L < 40)
@@ -218,15 +224,18 @@ def check_coverage(ir, raw_pdf_text) -> List[Finding]:
 
 # --- orchestration -------------------------------------------------------------
 
-def validate(blocks, *, ir=None, raw_pdf_text=None) -> List[Finding]:
+def validate(blocks, *, ir=None, raw_pdf_text=None, profile="paper") -> List[Finding]:
     texts, equations, images = collect(blocks)
     findings = []
+    # Universal safety gates: real "broken content", run for every profile.
     findings += check_katex(equations)
     findings += check_empty_citations(texts)
     findings += check_tofu(texts)
     findings += check_images_present(blocks, ir=ir)
-    findings += check_fragmentation(texts)
-    if ir is not None or raw_pdf_text is not None:
+    # Paper-shape gates: assume paper-style prose density. fragmentation honors
+    # the profile internally; coverage only runs for the paper profile.
+    findings += check_fragmentation(texts, profile=profile)
+    if profile == "paper" and (ir is not None or raw_pdf_text is not None):
         findings += check_coverage(ir, raw_pdf_text)
     return findings
 
@@ -240,6 +249,7 @@ def _main():
     ap.add_argument("--blocks", required=True)
     ap.add_argument("--ir")
     ap.add_argument("--pdf")
+    ap.add_argument("--profile", default="paper", choices=["paper", "document", "slides"])
     args = ap.parse_args()
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
@@ -251,7 +261,7 @@ def _main():
         doc = fitz.open(args.pdf)
         raw = "\n".join(p.get_text() for p in doc)
 
-    findings = validate(blocks, ir=ir, raw_pdf_text=raw)
+    findings = validate(blocks, ir=ir, raw_pdf_text=raw, profile=args.profile)
     fails = [f for f in findings if f.level == FAIL]
     warns = [f for f in findings if f.level == WARN]
 

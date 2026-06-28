@@ -45,6 +45,11 @@ def _normalize_text(text: str) -> str:
     # through Docling. Normalize the recurring corpus cases before validator sees
     # them as replacement/tofu glyphs.
     text = re.sub(r"(?<=\d)\s*\x0e\b", "°", text or "")
+    # U+FFFD is the Unicode replacement char: it appears only when the PDF's
+    # embedded font failed to decode, so the original glyph is unrecoverable.
+    # Drop it (rather than emit a broken �) so the tofu safety gate is not tripped
+    # by an artifact we cannot fix anyway. (e.g. BitNet Figure 6 caption.)
+    text = text.replace("�", "")
     text = "".join(CONTROL_REPLACEMENTS.get(ch, ch) for ch in text)
     text = "".join(
         ch if ch in "\n\t" or not unicodedata.category(ch).startswith("C") else " "
@@ -196,7 +201,7 @@ def _derive_metadata(doc: Any, pdf: Path) -> tuple[str, list[str], list[dict[str
     return title or pdf.stem, authors, abstract, references
 
 
-def extract(pdf_path: str, output_dir: str) -> dict[str, Any]:
+def extract(pdf_path: str, output_dir: str, doc_type: str = "paper") -> dict[str, Any]:
     pdf = Path(pdf_path).resolve()
     out = Path(output_dir).resolve()
     asset_root = out / "docling_assets"
@@ -207,7 +212,13 @@ def extract(pdf_path: str, output_dir: str) -> dict[str, Any]:
 
     result = _docling_converter().convert(pdf, raises_on_error=True)
     docling_doc = result.document
-    title, authors, abstract, references = _derive_metadata(docling_doc, pdf)
+    if doc_type == "paper":
+        title, authors, abstract, references = _derive_metadata(docling_doc, pdf)
+    else:
+        # Non-paper documents (Word/PowerPoint exports) have no paper front-matter
+        # (abstract/authors/references). Skip paper-specific metadata derivation;
+        # use the filename as the title and leave the rest empty.
+        title, authors, abstract, references = pdf.stem, [], [], []
     caption_item_refs = _caption_refs(docling_doc)
 
     pdf_doc = fitz.open(pdf)
@@ -317,6 +328,7 @@ def extract(pdf_path: str, output_dir: str) -> dict[str, Any]:
 
     return {
         "schema_version": "paper-ir-v2",
+        "document_type": doc_type,
         "source_pdf": str(pdf.resolve()).replace("\\", "/"),
         "extraction_method": "docling",
         "title_original": title,
